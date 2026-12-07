@@ -7,7 +7,9 @@ from shopmate_schemas.education import (
     TechnologyComparisonOutput,
 )
 from shopmate_schemas.common import ToolError
+from utils.logger import get_logger
 
+logger = get_logger(__name__)
 
 class EducationAgent(MCPBackedAgent):
     agent_name = "education"
@@ -36,6 +38,7 @@ class EducationAgent(MCPBackedAgent):
         return intro + "\n\n" + "\n".join(points), points
 
     async def run(self, input_data: EducationAgentInput | dict) -> EducationAgentOutput:
+        logger.info("Education Agent started")
         request = EducationAgentInput.model_validate(input_data)
         errors: list[ToolError] = []
         comparison = None
@@ -94,6 +97,8 @@ class EducationAgent(MCPBackedAgent):
             status = "partial"
         if comparison is not None and comparison.status != "success":
             status = "partial"
+        logger.info("Education Agent completed | status=%s | retrieved=%d | comparison=%s",
+                    status, len(retrieval.knowledge_items), comparison is not None)
         return EducationAgentOutput(
             task_id=request.task_id, status=status, explanation=explanation,
             key_points=key_points, comparison=comparison,

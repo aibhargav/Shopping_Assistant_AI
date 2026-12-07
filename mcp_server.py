@@ -23,8 +23,10 @@ from mcp_tools.Education_tools import retrieve_product_knowledge, compare_techno
 from mcp_tools.Recommendation_tools import (
     apply_hard_filters, apply_preference_filters, analyze_product_ratings, rank_products,
 )
+from utils.logger import get_logger
 
 mcp = FastMCP("ShopMate AI Tools")
+logger = get_logger(__name__)
 
 def _json(model):
     return model.model_dump(mode="json")
@@ -32,7 +34,71 @@ def _json(model):
 @mcp.tool()
 async def marketplace_product_search_tool(input_data: dict[str, Any]) -> dict:
     """Search Amazon/Flipkart or fetch details for supplied listing IDs."""
-    return _json(await marketplace_product_search(input_data))
+    search_request = input_data.get("search_request", {})
+    if not isinstance(search_request, dict):
+        search_request = {}
+    requirements = search_request.get("requirements", {})
+    if not isinstance(requirements, dict):
+        requirements = {}
+    constraints = requirements.get("constraints", [])
+    logger.info(
+        "MCP tool invocation | tool=marketplace_product_search_tool | "
+        "input_keys=%s | mode=%s | marketplaces=%s | category=%s | "
+        "constraint_count=%d",
+        sorted(str(key) for key in input_data),
+        input_data.get("mode"),
+        search_request.get("marketplaces", []),
+        search_request.get("category"),
+        len(constraints) if isinstance(constraints, list) else 0,
+    )
+    try:
+        logger.info("MCP search function invocation | tool=marketplace_product_search_tool")
+        result = await marketplace_product_search(input_data)
+        amazon_errors = [
+            error.model_dump(mode="json")
+            for error in result.errors
+            if error.source == "amazon"
+        ]
+        amazon_listing_count = sum(
+            listing.marketplace == "amazon" for listing in result.listings
+        )
+        logger.info(
+            "Amazon marketplace execution result | status=%s | listings=%d | "
+            "errors=%s",
+            result.per_marketplace_status.get("amazon", "not_searched"),
+            amazon_listing_count,
+            amazon_errors,
+        )
+        logger.info(
+            "MCP search function completed | result_type=%s | status=%s | "
+            "listings=%d | raw_result_count=%d | queries_used=%d | "
+            "coverage=%s",
+            type(result).__name__,
+            result.status,
+            len(result.listings),
+            result.raw_result_count,
+            len(result.queries_used),
+            result.per_marketplace_status,
+        )
+        logger.info(
+            "Final marketplace response diagnostics | per_marketplace_status=%s | "
+            "errors=%s",
+            result.per_marketplace_status,
+            [
+                error.model_dump(mode="json")
+                for error in result.errors
+            ],
+        )
+        response = _json(result)
+        logger.info(
+            "MCP tool returning | result_type=%s | listing_count=%d",
+            type(response).__name__,
+            len(response.get("listings", [])),
+        )
+        return response
+    except Exception:
+        logger.exception("MCP tool execution failed | tool=marketplace_product_search_tool")
+        raise
 
 @mcp.tool()
 async def extract_product_specifications_tool(input_data: dict[str, Any]) -> dict:

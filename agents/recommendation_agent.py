@@ -8,7 +8,9 @@ from shopmate_schemas.recommendation import (
     ProductRankingInput, ProductRankingOutput,
 )
 from shopmate_schemas.common import ToolError
+from utils.logger import get_logger
 
+logger = get_logger(__name__)
 
 class RecommendationAgent(MCPBackedAgent):
     agent_name = "recommendation"
@@ -20,6 +22,9 @@ class RecommendationAgent(MCPBackedAgent):
     }
 
     async def run(self, input_data: RecommendationAgentInput | dict) -> RecommendationAgentOutput:
+
+        logger.info("Recommendation Agent started")
+
         request = RecommendationAgentInput.model_validate(input_data)
         errors: list[ToolError] = []
         try:
@@ -60,6 +65,8 @@ class RecommendationAgent(MCPBackedAgent):
             ))
             ranked = ProductRankingOutput.model_validate(rank_raw)
             status = "success" if not hard.unverified and not hard.rejected else "partial"
+
+            logger.info("Recommendation Agent completed successfully")
             return RecommendationAgentOutput(
                 task_id=request.task_id, status=status,
                 ranked_products=ranked.ranked[:request.config.top_k],
@@ -68,6 +75,8 @@ class RecommendationAgent(MCPBackedAgent):
             )
         except Exception as exc:
             errors.append(ToolError(code="UNKNOWN", message=f"Recommendation failed: {type(exc).__name__}: {exc}"))
+            logger.info("Recommendation Agent failed")
+
             return RecommendationAgentOutput(
                 task_id=request.task_id, status="failed", errors=errors,
             )

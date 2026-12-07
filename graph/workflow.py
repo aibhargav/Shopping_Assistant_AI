@@ -404,9 +404,9 @@ class ShopMateWorkflow:
                 ]
                 recommended_ids = [item.listing_id for item in highlights]
                 lines = [
-                    f"{item.rank}. {item.headline} — score {item.score:.3f}"
+                    f"{item.rank}. {item.product.listing.title} — score {item.score:.3f}"
                     for item in recommendation.ranked_products
-                ]
+                    ]
                 message = "Here are the ranked products:\n" + "\n".join(lines)
             elif recommendation.status == "failed":
                 message = "I couldn't rank the products because recommendation processing failed."

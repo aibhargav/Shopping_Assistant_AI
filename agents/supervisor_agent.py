@@ -11,13 +11,20 @@ from shopmate_schemas.supervisor import (
 )
 from shopmate_schemas.common import ToolError
 
+from utils.logger import get_logger
+
+logger = get_logger(__name__)
+
 
 class SupervisorAgent:
     def __init__(self, llm):
         if llm is None or not hasattr(llm, "with_structured_output"):
             raise TypeError("SupervisorAgent requires an LLM with with_structured_output().")
         self.llm = llm
-        self.decision_model = llm.with_structured_output(SupervisorDecision)
+        self.decision_model = llm.with_structured_output(
+                                    SupervisorDecision,
+                                    method="function_calling"
+                                    )
 
     async def classify(
         self, user_message: UserMessage | dict,
@@ -74,6 +81,22 @@ class SupervisorAgent:
 
     async def run(self, user_message: UserMessage | dict,
                   context: SupervisorContext | dict | None = None):
+
+        logger.info("Supervisor Agent started")
+
+        logger.info("Classifying user request")
+
         decision = await self.classify(user_message, context)
+
+        logger.info(
+        "Supervisor classification completed | intent=%s",
+        decision.intent
+        )
+
+        logger.info("Creating execution plan")
+
+
         plan = self.create_plan(decision)
+
+        logger.info("Supervisor Agent completed")
         return decision, plan

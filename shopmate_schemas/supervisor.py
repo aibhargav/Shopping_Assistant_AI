@@ -38,7 +38,7 @@ class SupervisorDecision(SchemaModel):
     usage: list[str] = Field(default_factory=list)
     product_refs: list[ProductReference] = Field(default_factory=list)
     education_question: str | None = None
-    technology_pair: tuple[str, str] | None = None
+    technology_pair: list[str] | None = None
     unmapped_requirements: list[str] = Field(default_factory=list)
     assumptions: list[str] = Field(default_factory=list)
     requires_clarification: bool = False

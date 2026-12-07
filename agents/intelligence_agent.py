@@ -2,7 +2,9 @@
 from __future__ import annotations
 import asyncio
 from pydantic import ValidationError
+from utils.logger import get_logger
 
+logger = get_logger(__name__)
 from ._base import MCPBackedAgent
 from shopmate_schemas.intelligence import (
     IntelligenceAgentInput, IntelligenceAgentOutput, ProductFailure,
@@ -97,6 +99,8 @@ class IntelligenceAgent(MCPBackedAgent):
                 return None, failure
 
     async def run(self, input_data: IntelligenceAgentInput | dict) -> IntelligenceAgentOutput:
+
+        logger.info("Intelligence Agent started")
         request = IntelligenceAgentInput.model_validate(input_data)
         semaphore = asyncio.Semaphore(request.max_concurrency)
         results = await asyncio.gather(*[
@@ -113,6 +117,10 @@ class IntelligenceAgent(MCPBackedAgent):
             status = "partial"
         else:
             status = "success"
+
+        logger.info("Intelligence Agent completed | status=%s | processed=%d | failures=%d",
+                    status, len(processed), len(failures))
+        
         return IntelligenceAgentOutput(
             task_id=request.task_id, status=status, processed_products=processed,
             failures=failures,

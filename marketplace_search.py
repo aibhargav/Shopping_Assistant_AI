@@ -1,11 +1,17 @@
 import asyncio
 import json
+import logging
 import math
+
 import re
 from collections import Counter
 from urllib.parse import parse_qs, urlencode, urljoin, urlparse, urlunparse
 
 from playwright.async_api import async_playwright
+from utils.logger import get_logger
+
+logger = get_logger(__name__)
+logger.setLevel(logging.DEBUG)
 
 
 # ============================================================
@@ -805,7 +811,7 @@ async def auto_scroll(page):
             last_height = height
         await page.evaluate("() => window.scrollTo(0, 0)")
     except Exception as scroll_error:
-        print("Scroll skipped:", scroll_error)
+        logger.warning("Scroll skipped: %s", scroll_error)
 
 
 # ============================================================
@@ -912,26 +918,59 @@ async def extract_amazon_card(card):
 
 
 async def search_amazon(page, query):
-    print("\n" + "=" * 70)
-    print("AMAZON SEARCH")
-    print("=" * 70)
-    print("Search Query:", query)
+    logger.info("=" * 70)
+    logger.info("AMAZON SEARCH")
+    logger.info("=" * 70)
+    logger.info("Amazon search started | query=%r", query)
 
     products = []
     seen_asins = set()
     requirements = parse_query_requirements(query)
+    stats = Counter()
+    search_failed = False
+    navigation_response_statuses = []
 
     try:
-        await page.goto(
+        navigation_frame = page.main_frame
+
+        def record_navigation_response(response):
+            if (
+                response.request.is_navigation_request()
+                and response.frame == navigation_frame
+            ):
+                navigation_response_statuses.append(response.status)
+
+        page.on("response", record_navigation_response)
+        logger.info("Amazon page navigation started | url=%s", AMAZON_URL)
+        response = await page.goto(
             AMAZON_URL, wait_until="domcontentloaded", timeout=60000
+        )
+        logger.info(
+            "Amazon page load completed | http_status=%s | url=%s",
+            response.status if response else None,
+            response.url if response else AMAZON_URL,
         )
         search_box = page.locator("#twotabsearchtextbox")
         await search_box.wait_for(state="visible", timeout=15000)
         await search_box.fill(query)
+        logger.info("Submitting Amazon search query | query=%r", query)
         await search_box.press("Enter")
         await page.wait_for_selector(
             'div[data-component-type="s-search-result"]',
             timeout=25000
+        )
+        initial_container_count = await page.locator(
+            'div[data-component-type="s-search-result"]'
+        ).count()
+        logger.info(
+            "Amazon search results detected | containers=%d | "
+            "navigation_http_status=%s",
+            initial_container_count,
+            (
+                navigation_response_statuses[-1]
+                if navigation_response_statuses
+                else None
+            ),
         )
 
         for page_number in range(1, MAX_PAGES_PER_MARKETPLACE + 1):
@@ -941,10 +980,22 @@ async def search_amazon(page, query):
                 'div[data-component-type="s-search-result"]'
             )
             card_count = await cards.count()
-            print(
-                f"Amazon page {page_number}: "
-                f"{card_count} listing containers loaded"
+            stats["result_cards_seen"] += card_count
+            logger.debug(
+                "Amazon page %d: %d listing containers loaded",
+                page_number,
+                card_count,
             )
+            logger.info(
+                "Amazon product containers found | page=%d | count=%d",
+                page_number,
+                card_count,
+            )
+            logger.debug(
+                "Amazon accepted listings so far: %d",
+                len(products),
+            )
+
 
             for index in range(card_count):
                 if len(products) >= MAX_RESULTS_PER_MARKETPLACE:
@@ -955,9 +1006,11 @@ async def search_amazon(page, query):
                     card_data = await extract_amazon_card(card)
 
                     if is_amazon_sponsored(card_data):
-                        print(
-                            f"Skipping sponsored Amazon card "
-                            f"{page_number}.{index + 1}"
+                        stats["sponsored"] += 1
+                        logger.debug(
+                            "Skipping sponsored Amazon card %d.%d",
+                            page_number,
+                            index + 1,
                         )
                         continue
 
@@ -980,7 +1033,16 @@ async def search_amazon(page, query):
                                 asin = match.group(1)
                                 break
 
-                    if not asin or asin in seen_asins:
+                    if not asin:
+                        stats["missing_id"] += 1
+                        logger.debug(
+                            "Skipping Amazon card %d.%d: product ID unavailable",
+                            page_number,
+                            index + 1,
+                        )
+                        continue
+                    if asin in seen_asins:
+                        stats["duplicate"] += 1
                         continue
 
                     title = clean_text(card_data["title"])
@@ -1012,9 +1074,11 @@ async def search_amazon(page, query):
                         )
 
                     if not title:
-                        print(
-                            f"Skipping Amazon card {page_number}.{index + 1}: "
-                            "title unavailable"
+                        stats["missing_title"] += 1
+                        logger.debug(
+                            "Skipping Amazon card %d.%d: title unavailable",
+                            page_number,
+                            index + 1,
                         )
                         continue
 
@@ -1039,28 +1103,40 @@ async def search_amazon(page, query):
                             count_text=card_data.get("ratingCountText"),
                         )
                     )
+                    stats["parsed"] += 1
 
                     seen_asins.add(asin)
                     failures = product_match_reasons(product, requirements)
                     if failures:
-                        print(
-                            f"Rejected Amazon product: {title[:85]} | "
-                            + "; ".join(failures)
+                        stats["filtered"] += 1
+                        logger.debug(
+                            "Rejected Amazon product: %s | %s",
+                            title[:85],
+                            "; ".join(failures),
                         )
                         continue
 
                     products.append(product)
-                    print(
-                        f"Accepted Amazon {len(products)}: {title[:95]} "
-                        f"| rating={product['rating']} "
-                        f"| ratings={product['rating_count']} "
-                        f"| bought/month={product['purchase_count']}"
+                    stats["accepted"] += 1
+                    logger.debug(
+                        "Accepted Amazon %d: %s | rating=%s | ratings=%s "
+                        "| bought/month=%s",
+                        len(products),
+                        title[:95],
+                        product["rating"],
+                        product["rating_count"],
+                        product["purchase_count"],
                     )
 
                 except Exception as card_error:
-                    print(
-                        f"Amazon card {page_number}.{index + 1} error: "
-                        f"{card_error}"
+                    stats["card_errors"] += 1
+                    logger.exception(
+                        "Amazon card parsing failed | page=%d | card=%d | "
+                        "exception_type=%s | exception_message=%s",
+                        page_number,
+                        index + 1,
+                        type(card_error).__name__,
+                        str(card_error),
                     )
 
             if len(products) >= MAX_RESULTS_PER_MARKETPLACE:
@@ -1087,14 +1163,58 @@ async def search_amazon(page, query):
                 timeout=20000
             )
 
-        print(
-            f"\nAmazon exact organic matches: {len(products)} "
-            f"(cap {MAX_RESULTS_PER_MARKETPLACE})"
+        logger.info(
+            "Amazon search completed | status=success | extracted=%d | "
+            "accepted=%d | rejected=%d | parse_errors=%d | cards_seen=%d | "
+            "counts=%s | cap=%d",
+            stats["parsed"],
+            len(products),
+            stats["filtered"],
+            stats["card_errors"],
+            stats["result_cards_seen"],
+            {
+                key: value for key, value in stats.items()
+                if key not in {"result_cards_seen", "accepted", "parsed"}
+            },
+            MAX_RESULTS_PER_MARKETPLACE,
         )
+        if not products:
+            logger.warning(
+                "Amazon returned an empty result | containers_seen=%d | "
+                "counts=%s",
+                stats["result_cards_seen"],
+                {
+                    key: value for key, value in stats.items()
+                    if key not in {"result_cards_seen", "accepted", "parsed"}
+                },
+            )
 
     except Exception as error:
-        print("Amazon search error:", error)
+        search_failed = True
+        logger.exception(
+            "Amazon search failed | exception_type=%s | exception_message=%s",
+            type(error).__name__,
+            str(error),
+        )
 
+    if search_failed:
+        logger.error(
+            "Amazon search returned after caught exception | "
+            "final_status=failed | extracted=%d | accepted=%d | "
+            "cards_seen=%d | counts=%s",
+            stats["parsed"],
+            len(products),
+            stats["result_cards_seen"],
+            {
+                key: value for key, value in stats.items()
+                if key not in {"result_cards_seen", "accepted", "parsed"}
+            },
+        )
+    logger.info(
+        "Final Amazon marketplace status | status=%s | returned_listings=%d",
+        "failed" if search_failed else "success",
+        len(products),
+    )
     return rank_products(products)
 
 
@@ -1208,7 +1328,7 @@ async def go_to_next_flipkart_page(page, current_page_number):
             )
             navigated = True
         except Exception as goto_error:
-            print("Flipkart next page unavailable:", goto_error)
+            logger.warning("Flipkart next page unavailable: %s", goto_error)
             return False
 
     try:
@@ -1219,23 +1339,25 @@ async def go_to_next_flipkart_page(page, current_page_number):
             timeout=15000,
         )
     except Exception:
-        print("Flipkart: results did not change after pagination; stopping.")
+        logger.debug("Flipkart: results did not change after pagination; stopping")
         return False
 
     return True
 
 
 async def search_flipkart(page, query):
-    print("\n" + "=" * 70)
-    print("FLIPKART SEARCH")
-    print("=" * 70)
-    print("Search Query:", query)
+    logger.info("=" * 70)
+    logger.info("FLIPKART SEARCH")
+    logger.info("=" * 70)
+    logger.info("Flipkart search started | query=%r", query)
 
     products = []
     seen_listing_keys = set()   # listings already evaluated (dedupe)
     seen_card_ids = set()       # data-id of every card seen on any page
     logged_fm_values = set()
     requirements = parse_query_requirements(query)
+    stats = Counter()
+    search_failed = False
 
     try:
         await page.goto(
@@ -1253,13 +1375,15 @@ async def search_flipkart(page, query):
             await auto_scroll(page)
             cards = page.locator("div[data-id]")
             card_count = await cards.count()
-            print(
-                f"Flipkart page {page_number}: "
-                f"{card_count} listing containers loaded"
+            stats["result_cards_seen"] += card_count
+            logger.debug(
+                "Flipkart page %d: %d listing containers loaded",
+                page_number,
+                card_count,
             )
 
             page_ids = set()
-            stats = Counter()
+            page_stats = Counter()
 
             for index in range(card_count):
                 if len(products) >= MAX_RESULTS_PER_MARKETPLACE:
@@ -1275,7 +1399,7 @@ async def search_flipkart(page, query):
 
                     href = card_data.get("href")
                     if not href:
-                        stats["no_link"] += 1
+                        page_stats["no_link"] += 1
                         continue
 
                     product_url = urljoin(FLIPKART_URL, href)
@@ -1286,20 +1410,22 @@ async def search_flipkart(page, query):
                     for fm_value in fm_values:
                         if fm_value not in logged_fm_values:
                             logged_fm_values.add(fm_value)
-                            print(f"  (Flipkart link fm= value seen: {fm_value})")
+                            logger.debug("Flipkart link fm= value seen: %s", fm_value)
 
                     reason = flipkart_sponsored_reason(texts, product_url)
                     if reason:
-                        stats["sponsored"] += 1
-                        print(
-                            f"Skipping sponsored Flipkart card "
-                            f"{page_number}.{index + 1} ({reason})"
+                        page_stats["sponsored"] += 1
+                        logger.debug(
+                            "Skipping sponsored Flipkart card %d.%d (%s)",
+                            page_number,
+                            index + 1,
+                            reason,
                         )
                         continue
 
                     listing_key = flipkart_listing_key(product_url)
                     if listing_key in seen_listing_keys:
-                        stats["duplicate"] += 1
+                        page_stats["duplicate"] += 1
                         continue
 
                     details = clean_flipkart_details(texts)
@@ -1326,27 +1452,29 @@ async def search_flipkart(page, query):
                             if not price:
                                 price = extract_price(details)
                         except Exception as retry_error:
-                            print(
-                                f"  (price re-read failed: {retry_error})"
+                            logger.debug(
+                                "Flipkart price re-read failed: %s",
+                                retry_error,
                             )
                         if not price:
-                            stats["no_price"] += 1
-                            print(
-                                f"  (no price found after re-read; card "
-                                f"text: {details[:160]!r})"
+                            page_stats["no_price"] += 1
+                            logger.debug(
+                                "No Flipkart price found after re-read; card text=%r",
+                                details[:160],
                             )
                         else:
-                            stats["price_recovered"] += 1
+                            page_stats["price_recovered"] += 1
 
                     title = choose_flipkart_title(
                         card_data.get("titleCandidates"), texts
                     )
 
                     if not title:
-                        stats["no_title"] += 1
-                        print(
-                            f"Skipping Flipkart card {page_number}.{index + 1}: "
-                            "title unavailable"
+                        page_stats["no_title"] += 1
+                        logger.debug(
+                            "Skipping Flipkart card %d.%d: title unavailable",
+                            page_number,
+                            index + 1,
                         )
                         continue
 
@@ -1364,30 +1492,40 @@ async def search_flipkart(page, query):
                     seen_listing_keys.add(listing_key)
                     failures = product_match_reasons(product, requirements)
                     if failures:
-                        stats["rejected"] += 1
-                        print(
-                            f"Rejected Flipkart product: {title[:85]} | "
-                            + "; ".join(failures)
+                        page_stats["rejected"] += 1
+                        logger.debug(
+                            "Rejected Flipkart product: %s | %s",
+                            title[:85],
+                            "; ".join(failures),
                         )
                         continue
 
-                    stats["accepted"] += 1
+                    page_stats["accepted"] += 1
                     products.append(product)
-                    print(
-                        f"Accepted Flipkart {len(products)}: {title[:95]} "
-                        f"| rating={product['rating']} "
-                        f"| ratings={product['rating_count']} "
-                        f"| bought/month={product['purchase_count']}"
+                    logger.debug(
+                        "Accepted Flipkart %d: %s | rating=%s | ratings=%s "
+                        "| bought/month=%s",
+                        len(products),
+                        title[:95],
+                        product["rating"],
+                        product["rating_count"],
+                        product["purchase_count"],
                     )
 
                 except Exception as card_error:
-                    stats["error"] += 1
-                    print(
-                        f"Flipkart card {page_number}.{index + 1} error: "
-                        f"{card_error}"
+                    page_stats["error"] += 1
+                    logger.exception(
+                        "Flipkart card %d.%d failed",
+                        page_number,
+                        index + 1,
                     )
 
-            print(f"Flipkart page {page_number} summary: {dict(stats)}")
+            stats.update(page_stats)
+            logger.debug(
+                "Flipkart page %d summary: %s",
+                page_number,
+                dict(page_stats),
+            )
 
             if len(products) >= MAX_RESULTS_PER_MARKETPLACE:
                 break
@@ -1395,7 +1533,7 @@ async def search_flipkart(page, query):
             # Safeguard: a page whose cards were all seen before means
             # pagination is stuck; stop instead of looping.
             if page_is_repeat(page_ids, seen_card_ids):
-                print("Flipkart: page repeats earlier results; stopping.")
+                logger.debug("Flipkart: page repeats earlier results; stopping")
                 break
             seen_card_ids |= page_ids
 
@@ -1405,14 +1543,33 @@ async def search_flipkart(page, query):
             if not await go_to_next_flipkart_page(page, page_number):
                 break
 
-        print(
-            f"\nFlipkart exact organic matches: {len(products)} "
-            f"(cap {MAX_RESULTS_PER_MARKETPLACE})"
+        logger.info(
+            "Flipkart search completed | status=success | results=%d | "
+            "cards_seen=%d | filter_parse_counts=%s | cap=%d",
+            len(products),
+            stats["result_cards_seen"],
+            {
+                key: value for key, value in stats.items()
+                if key not in {"result_cards_seen", "accepted", "price_recovered"}
+            },
+            MAX_RESULTS_PER_MARKETPLACE,
         )
 
     except Exception as error:
-        print("Flipkart search error:", error)
+        search_failed = True
+        logger.exception("Flipkart search failed")
 
+    if search_failed:
+        logger.error(
+            "Flipkart search returned after caught exception | results=%d | "
+            "cards_seen=%d | filter_parse_counts=%s",
+            len(products),
+            stats["result_cards_seen"],
+            {
+                key: value for key, value in stats.items()
+                if key not in {"result_cards_seen", "accepted", "price_recovered"}
+            },
+        )
     return rank_products(products)
 
 
@@ -1421,50 +1578,55 @@ async def search_flipkart(page, query):
 # ============================================================
 
 def display_products(products):
-    print("\n")
-    print("#" * 88)
-    print("FINAL MARKETPLACE SEARCH RESULTS - RANKED")
-    print("#" * 88)
+    logger.info("#" * 88)
+    logger.info("FINAL MARKETPLACE SEARCH RESULTS - RANKED")
+    logger.info("#" * 88)
 
     if not products:
-        print("No exact matching organic products found.")
+        logger.info("No exact matching organic products found")
         return
 
     for index, product in enumerate(products, start=1):
-        print("\n" + "-" * 88)
-        print(f"RANK {index}")
-        print("-" * 88)
-        print(f"Platform          : {product['platform']}")
-        print(f"Title             : {product['title']}")
-        print(f"Price             : {product['price'] or 'Not available'}")
+        logger.info("-" * 88)
+        logger.info("RANK %d", index)
+        logger.info("-" * 88)
+        logger.info("Platform          : %s", product["platform"])
+        logger.info("Title             : %s", product["title"])
+        logger.info("Price             : %s", product["price"] or "Not available")
         rating_value = product.get("rating")
-        print(
-            f"Rating            : "
-            f"{rating_value if rating_value is not None else 'Not available'}"
+        logger.info(
+            "Rating            : %s",
+            rating_value if rating_value is not None else "Not available",
         )
-        print(
-            f"Ratings count     : "
-            f"{product.get('rating_count') if product.get('rating_count') is not None else 'Not available'}"
+        logger.info(
+            "Ratings count     : %s",
+            product.get("rating_count")
+            if product.get("rating_count") is not None
+            else "Not available",
         )
-        print(
-            f"Review count      : "
-            f"{product.get('review_count') if product.get('review_count') is not None else 'Not available'}"
+        logger.info(
+            "Review count      : %s",
+            product.get("review_count")
+            if product.get("review_count") is not None
+            else "Not available",
         )
-        print(
-            f"Bought/month      : "
-            f"{product.get('purchase_count') if product.get('purchase_count') is not None else 'Not available'}"
+        logger.info(
+            "Bought/month      : %s",
+            product.get("purchase_count")
+            if product.get("purchase_count") is not None
+            else "Not available",
         )
         adjusted_value = product.get("adjusted_rating")
-        print(
-            f"Adjusted rating   : "
-            f"{adjusted_value if adjusted_value is not None else 'Not available'}"
+        logger.info(
+            "Adjusted rating   : %s",
+            adjusted_value if adjusted_value is not None else "Not available",
         )
-        print(f"URL               : {product['url']}")
-        print(f"Details           : {product['details'][:350]}")
+        logger.info("URL               : %s", product["url"])
+        logger.info("Details           : %s", product["details"][:350])
 
-    print("\n" + "=" * 88)
-    print(f"TOTAL EXACT ORGANIC MATCHES: {len(products)}")
-    print("=" * 88)
+    logger.info("=" * 88)
+    logger.info("TOTAL EXACT ORGANIC MATCHES: %d", len(products))
+    logger.info("=" * 88)
 
 
 # ============================================================
@@ -1475,11 +1637,11 @@ async def main():
     query = input("\nEnter your laptop search query: ").strip()
 
     if not query:
-        print("Please enter a valid search query.")
+        logger.warning("Please enter a valid search query")
         return
 
     requirements = parse_query_requirements(query)
-    print("\nDetected strict requirements:", requirements)
+    logger.info("Detected strict requirements: %s", requirements)
 
     async with async_playwright() as playwright:
         browser = await playwright.chromium.launch(headless=False)
@@ -1520,7 +1682,7 @@ async def main():
                     output, file, indent=4, ensure_ascii=False
                 )
 
-            print("\nResults saved to marketplace_results.json")
+            logger.info("Results saved to marketplace_results.json")
 
         finally:
             await browser.close()
