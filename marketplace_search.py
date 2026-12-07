@@ -928,6 +928,8 @@ async def search_amazon(page, query):
     requirements = parse_query_requirements(query)
     stats = Counter()
     search_failed = False
+    search_error = None
+    search_error = None
     navigation_response_statuses = []
 
     try:
@@ -1191,6 +1193,7 @@ async def search_amazon(page, query):
 
     except Exception as error:
         search_failed = True
+        search_error = error
         logger.exception(
             "Amazon search failed | exception_type=%s | exception_message=%s",
             type(error).__name__,
@@ -1215,6 +1218,8 @@ async def search_amazon(page, query):
         "failed" if search_failed else "success",
         len(products),
     )
+    if search_failed:
+        raise RuntimeError("Amazon marketplace search failed; retry may recover.") from search_error
     return rank_products(products)
 
 
@@ -1557,6 +1562,7 @@ async def search_flipkart(page, query):
 
     except Exception as error:
         search_failed = True
+        search_error = error
         logger.exception("Flipkart search failed")
 
     if search_failed:
@@ -1570,6 +1576,8 @@ async def search_flipkart(page, query):
                 if key not in {"result_cards_seen", "accepted", "price_recovered"}
             },
         )
+    if search_failed:
+        raise RuntimeError("Flipkart marketplace search failed; retry may recover.") from search_error
     return rank_products(products)
 
 
