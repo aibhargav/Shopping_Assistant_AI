@@ -315,27 +315,34 @@ class PlaywrightMarketplaceProvider:
                     logger.debug("Closing browser for marketplace=%s", marketplace)
                     await browser.close()
 
-        try:
-            return await asyncio.wait_for(_run_search(), timeout=timeout_s)
-        except asyncio.TimeoutError as exc:
-            logger.exception(
-                "Provider search timed out | marketplace=%s | timeout_s=%s | "
-                "exception_type=%s | exception_message=%s",
-                marketplace,
-                timeout_s,
-                type(exc).__name__,
-                str(exc),
-            )
-            raise
-        except Exception as exc:
-            logger.exception(
-                "Provider search failed | marketplace=%s | exception_type=%s | "
-                "exception_message=%s",
-                marketplace,
-                type(exc).__name__,
-                str(exc),
-            )
-            raise
+        max_attempts = max(1, int(os.getenv("SHOPMATE_MARKETPLACE_MAX_ATTEMPTS", "3")))
+        retry_base_delay = max(
+            0.0, float(os.getenv("SHOPMATE_MARKETPLACE_RETRY_BASE_DELAY", "1.0"))
+        )
+        for attempt in range(1, max_attempts + 1):
+            try:
+                # _run_search creates a fresh Playwright browser for every attempt.
+                return await asyncio.wait_for(_run_search(), timeout=timeout_s)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                if attempt >= max_attempts:
+                    logger.exception(
+                        "Marketplace retries exhausted | marketplace=%s | "
+                        "attempt=%d | max_attempts=%d | exception_type=%s",
+                        marketplace, attempt, max_attempts, type(exc).__name__,
+                    )
+                    raise
+                delay = retry_base_delay * (2 ** (attempt - 1))
+                logger.warning(
+                    "Marketplace search attempt failed; retrying | marketplace=%s | "
+                    "attempt=%d | max_attempts=%d | delay_s=%.2f | "
+                    "exception_type=%s | exception_message=%s",
+                    marketplace, attempt, max_attempts, delay,
+                    type(exc).__name__, str(exc),
+                )
+                if delay:
+                    await asyncio.sleep(delay)
 
     async def lookup(
         self,
@@ -552,7 +559,7 @@ async def marketplace_product_search(
             tool_error = ToolError(
                 code="UNKNOWN",
                 message=f"{type(exc).__name__}: {exc}",
-                retryable=False,
+                retryable=True,
                 source=marketplace,
             )
             errors.append(tool_error)
