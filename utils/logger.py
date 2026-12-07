@@ -23,7 +23,9 @@ def get_logger(name: str) -> logging.Logger:
     formatter = logging.Formatter(LOG_FORMAT)
 
     # Console handler: stderr is essential for MCP stdio.
-    console_handler = logging.StreamHandler(sys.stderr)
+    # Use the original process stderr so MCP stdio transport can reserve stdout exclusively for JSON-RPC.
+    console_stream = getattr(sys, "__stderr__", None) or sys.stderr
+    console_handler = logging.StreamHandler(console_stream)
     console_handler.setFormatter(formatter)
 
     # Persistent log file.
