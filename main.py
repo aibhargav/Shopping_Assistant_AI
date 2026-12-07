@@ -6,10 +6,13 @@ from __future__ import annotations
 import logging
 import os
 from contextlib import asynccontextmanager
+from pathlib import Path
 from uuid import uuid4
 from typing import Any
 
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from graph.workflow import ShopMateWorkflow
@@ -135,6 +138,25 @@ app = FastAPI(
     version="1.0.0",
     lifespan=lifespan,
 )
+
+# ---------------------------------------------------------
+# FRONTEND
+# ---------------------------------------------------------
+
+FRONTEND_DIR = Path(__file__).resolve().parent / "frontend"
+
+app.mount(
+    "/static",
+    StaticFiles(directory=FRONTEND_DIR),
+    name="static",
+)
+
+
+@app.get("/", include_in_schema=False)
+async def frontend():
+    """Serve the lightweight same-origin web interface."""
+    return FileResponse(FRONTEND_DIR / "index.html")
+
 
 
 # ---------------------------------------------------------
