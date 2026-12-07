@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f7f8fc">
+  <meta name="description" content="ShopMate AI — your multi-agent shopping assistant.">
+  <title>ShopMate AI</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <a class="brand" href="/" aria-label="ShopMate AI home">
+        <span class="brand-mark">S</span>
+        <span><strong>ShopMate</strong><small>AI shopping assistant</small></span>
+      </a>
+      <button class="new-chat" id="new-chat" type="button"><span>＋</span> New chat</button>
+      <div class="sidebar-label">YOUR SPACE</div>
+      <div class="sidebar-note">Your conversations stay available in this browser while the backend session is running.</div>
+      <div class="sidebar-bottom">
+        <span class="status-dot" id="health-dot"></span>
+        <span id="health-label">Checking backend…</span>
+      </div>
+    </aside>
+
+    <main class="main-panel">
+      <header class="topbar">
+        <div class="mobile-brand"><span class="brand-mark">S</span><strong>ShopMate AI</strong></div>
+        <div class="topbar-caption">Shopping, made simpler.</div>
+        <span class="connection-pill" id="connection-pill">Connecting</span>
+      </header>
+
+      <section class="chat-layout" aria-label="ShopMate conversation">
+        <div class="conversation" id="conversation" aria-live="polite">
+          <div class="welcome" id="welcome">
+            <div class="welcome-icon">✳</div>
+            <p class="eyebrow">YOUR PERSONAL SHOPPING ASSISTANT</p>
+            <h1>What are we<br><span>shopping for?</span></h1>
+            <p class="welcome-copy">Tell me what you need. I’ll help narrow down your options with research and recommendations.</p>
+            <div class="suggestions">
+              <button class="suggestion" data-prompt="Find me a laptop under ₹80,000 for coding and everyday use">💻 <span><b>Find a laptop</b><small>For work, study or gaming</small></span><i>↗</i></button>
+              <button class="suggestion" data-prompt="Help me choose a smartphone under ₹30,000">📱 <span><b>Choose a smartphone</b><small>Compare what matters</small></span><i>↗</i></button>
+              <button class="suggestion" data-prompt="Explain what specifications I should look for in a laptop">✦ <span><b>Understand product specs</b><small>Get help before you buy</small></span><i>↗</i></button>
+            </div>
+          </div>
+          <div class="message-list" id="message-list"></div>
+          <div class="typing hidden" id="typing"><span></span><span></span><span></span><em>ShopMate is thinking</em></div>
+        </div>
+
+        <div class="composer-wrap">
+          <form class="composer" id="chat-form">
+            <label class="sr-only" for="message-input">Your message</label>
+            <textarea id="message-input" rows="1" maxlength="10000" placeholder="Ask about a product, budget, or feature…" required></textarea>
+            <button class="send-button" id="send-button" type="submit" aria-label="Send message"><span>↑</span></button>
+          </form>
+          <p class="disclaimer">ShopMate AI can make mistakes. Verify product details and prices on the seller’s website.</p>
+        </div>
+      </section>
+    </main>
+  </div>
+  <script src="/static/app.js" defer></script>
+</body>
+</html>
