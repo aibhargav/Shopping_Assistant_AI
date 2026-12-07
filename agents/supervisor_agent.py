@@ -70,9 +70,9 @@ class SupervisorAgent:
                 PlanStep(step_id="recommendation", agent="recommendation", reason="Compare products using consistent deterministic signals."),
             ]
         elif decision.intent == "PRODUCT_EDUCATION":
-            steps = [PlanStep(step_id="education", agent="education", reason="Answer using retrieved product knowledge and citations.")]
+            steps = [PlanStep(step_id="education", agent="education", reason="Explain the requested product or technology topic using the configured language model.")]
         elif decision.intent == "EXPLAIN_RECOMMENDATION":
-            steps = [PlanStep(step_id="education", agent="education", reason="Explain the recommendation using available grounded product context.")]
+            steps = [PlanStep(step_id="education", agent="education", reason="Explain the recommendation using the available product context.")]
 
         return ExecutionPlan(
             task_id=task_id, turn_id=str(uuid4()), steps=steps,
