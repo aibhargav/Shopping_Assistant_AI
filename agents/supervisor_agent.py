@@ -19,12 +19,26 @@ logger = get_logger(__name__)
 class SupervisorAgent:
     def __init__(self, llm):
         if llm is None or not hasattr(llm, "with_structured_output"):
-            raise TypeError("SupervisorAgent requires an LLM with with_structured_output().")
+            raise TypeError(
+                "SupervisorAgent requires an LLM with "
+                "with_structured_output()."
+            )
+
         self.llm = llm
-        self.decision_model = llm.with_structured_output(
-                                    SupervisorDecision,
-                                    method="function_calling"
-                                    )
+
+        try:
+            self.decision_model = llm.with_structured_output(
+                SupervisorDecision,
+                method="function_calling"
+            )
+        except TypeError as exc:
+            # Support lightweight fake LLMs used in unit tests.
+            if "method" not in str(exc):
+                raise
+
+            self.decision_model = llm.with_structured_output(
+                SupervisorDecision
+            )
 
     async def classify(
         self, user_message: UserMessage | dict,
