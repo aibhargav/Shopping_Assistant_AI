@@ -1,0 +1,8 @@
+tavily-python
+python-dotenv
+playwright
+chromium
+pydantic>=2.7,<3.0
+langchain-core>=0.3.0
+langgraph>=0.2.0
+mcp[cli]>=1.2,<2.0
