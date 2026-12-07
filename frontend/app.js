@@ -1,0 +1,199 @@
+(() => {
+  const conversationEl = document.getElementById("conversation");
+  const messageList = document.getElementById("message-list");
+  const welcome = document.getElementById("welcome");
+  const form = document.getElementById("chat-form");
+  const input = document.getElementById("message-input");
+  const sendButton = document.getElementById("send-button");
+  const typing = document.getElementById("typing");
+  const healthDot = document.getElementById("health-dot");
+  const healthLabel = document.getElementById("health-label");
+  const connectionPill = document.getElementById("connection-pill");
+  const storageKey = "shopmate.conversation_id";
+  let conversationId = localStorage.getItem(storageKey);
+  let busy = false;
+
+  function element(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined && text !== null) node.textContent = String(text);
+    return node;
+  }
+
+  function scrollToBottom() {
+    conversationEl.scrollTop = conversationEl.scrollHeight;
+  }
+
+  function appendUserMessage(text) {
+    const row = element("div", "message user");
+    const body = element("div", "message-body", text);
+    row.append(body);
+    messageList.append(row);
+    welcome.classList.add("hidden");
+    scrollToBottom();
+  }
+
+  function appendAssistantMessage(response) {
+    const row = element("div", "message assistant");
+    row.append(element("div", "avatar", "S"));
+    const body = element("div", "message-body");
+    body.append(element("div", "assistant-text", response?.message || "I couldn't create a response for that turn."));
+
+    const highlights = Array.isArray(response?.highlights) ? response.highlights : [];
+    if (highlights.length) {
+      body.append(element("div", "section-label", "RECOMMENDATION HIGHLIGHTS"));
+      highlights.forEach((item) => {
+        const card = element("section", "highlight-card");
+        const title = element("div", "highlight-title");
+        title.append(element("span", "rank", item.rank ?? "•"));
+        title.append(document.createTextNode(item.headline || "Recommendation insight"));
+        card.append(title);
+        const reasons = Array.isArray(item.reasons) ? item.reasons : [];
+        const caveats = Array.isArray(item.caveats) ? item.caveats : [];
+        if (reasons.length) {
+          const list = element("ul");
+          reasons.forEach(reason => list.append(element("li", "", reason)));
+          card.append(list);
+        }
+        if (caveats.length) {
+          const caveat = element("p", "note-list", "Things to consider: " + caveats.join(" • "));
+          card.append(caveat);
+        }
+        body.append(card);
+      });
+    }
+
+    const assumptions = Array.isArray(response?.assumptions) ? response.assumptions : [];
+    const dataNotes = Array.isArray(response?.data_notes) ? response.data_notes : [];
+    if (assumptions.length || dataNotes.length) {
+      body.append(element("div", "section-label", "NOTES"));
+      const notes = element("ul", "note-list");
+      [...assumptions, ...dataNotes].forEach(note => notes.append(element("li", "", note)));
+      body.append(notes);
+    }
+    if (response?.follow_up_question) {
+      body.append(element("div", "follow-up", response.follow_up_question));
+    }
+    row.append(body);
+    messageList.append(row);
+    welcome.classList.add("hidden");
+    scrollToBottom();
+  }
+
+  function setBusy(value) {
+    busy = value;
+    sendButton.disabled = value;
+    input.disabled = value;
+    typing.classList.toggle("hidden", !value);
+  }
+
+  async function checkHealth() {
+    try {
+      const response = await fetch("/health", {headers: {"Accept": "application/json"}});
+      if (!response.ok) throw new Error("Backend unavailable");
+      healthDot.classList.add("online");
+      healthLabel.textContent = "Backend connected";
+      connectionPill.textContent = "Connected";
+      connectionPill.classList.add("online");
+    } catch {
+      healthDot.classList.remove("online");
+      healthLabel.textContent = "Backend unavailable";
+      connectionPill.textContent = "Offline";
+      connectionPill.classList.remove("online");
+    }
+  }
+
+  function renderHistory(history) {
+    if (!Array.isArray(history) || !history.length) return;
+    messageList.replaceChildren();
+    history.forEach(item => {
+      if (item?.role === "user") appendUserMessage(item.content || "");
+      else if (item?.role === "assistant") appendAssistantMessage({message: item.content || ""});
+    });
+    welcome.classList.add("hidden");
+    scrollToBottom();
+  }
+
+  async function restoreConversation() {
+    if (!conversationId) return;
+    try {
+      const response = await fetch("/conversations/" + encodeURIComponent(conversationId) + "/history");
+      if (!response.ok) {
+        if (response.status === 404) {
+          localStorage.removeItem(storageKey);
+          conversationId = null;
+        }
+        return;
+      }
+      const data = await response.json();
+      renderHistory(data.history);
+    } catch {
+      // Keep the welcome screen usable when history restoration is unavailable.
+    }
+  }
+
+  async function sendMessage(rawText) {
+    const message = rawText.trim();
+    if (!message || busy) return;
+    appendUserMessage(message);
+    input.value = "";
+    input.style.height = "auto";
+    setBusy(true);
+    try {
+      const payload = {message, user_expertise: "beginner"};
+      if (conversationId) payload.conversation_id = conversationId;
+      const response = await fetch("/chat", {
+        method: "POST",
+        headers: {"Content-Type": "application/json", "Accept": "application/json"},
+        body: JSON.stringify(payload)
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        const detail = typeof data.detail === "string" ? data.detail : "The request could not be completed. Please try again.";
+        throw new Error(detail);
+      }
+      if (data.conversation_id) {
+        conversationId = data.conversation_id;
+        localStorage.setItem(storageKey, conversationId);
+      }
+      appendAssistantMessage(data.response || {});
+    } catch (error) {
+      const row = element("div", "message assistant");
+      row.append(element("div", "avatar", "!"));
+      row.append(element("div", "message-body", error.message || "Something went wrong. Please try again."));
+      messageList.append(row);
+      scrollToBottom();
+    } finally {
+      setBusy(false);
+      input.focus();
+    }
+  }
+
+  form.addEventListener("submit", event => {
+    event.preventDefault();
+    sendMessage(input.value);
+  });
+  input.addEventListener("input", () => {
+    input.style.height = "auto";
+    input.style.height = Math.min(input.scrollHeight, 150) + "px";
+  });
+  input.addEventListener("keydown", event => {
+    if (event.key === "Enter" && !event.shiftKey) {
+      event.preventDefault();
+      form.requestSubmit();
+    }
+  });
+  document.querySelectorAll(".suggestion").forEach(button => {
+    button.addEventListener("click", () => sendMessage(button.dataset.prompt || ""));
+  });
+  document.getElementById("new-chat").addEventListener("click", () => {
+    conversationId = null;
+    localStorage.removeItem(storageKey);
+    messageList.replaceChildren();
+    welcome.classList.remove("hidden");
+    input.focus();
+  });
+
+  checkHealth();
+  restoreConversation();
+})();
