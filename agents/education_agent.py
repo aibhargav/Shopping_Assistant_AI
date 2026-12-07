@@ -1,106 +1,111 @@
-"""Education agent: retrieve sourced knowledge and optionally synthesize it."""
+"""Education agent: answer product and technology questions directly with the configured LLM."""
 from __future__ import annotations
-from ._base import MCPBackedAgent
-from shopmate_schemas.education import (
-    EducationAgentInput, EducationAgentOutput, KnowledgeRetrievalInput,
-    KnowledgeRetrievalOutput, TechnologyComparisonInput,
-    TechnologyComparisonOutput,
-)
+
+import json
+from typing import Any
+
+from shopmate_schemas.education import EducationAgentInput, EducationAgentOutput
 from shopmate_schemas.common import ToolError
 from utils.logger import get_logger
 
 logger = get_logger(__name__)
 
-class EducationAgent(MCPBackedAgent):
-    agent_name = "education"
-    RETRIEVE_TOOL = "retrieve_product_knowledge_tool"
-    COMPARE_TOOL = "compare_technologies_tool"
 
-    def __init__(self, mcp_client=None, llm=None):
-        super().__init__(mcp_client)
-        self.llm = llm  # Optional LangChain chat model; not required for grounded fallback.
+class EducationAgent:
+    """Generate explanations using the same chat model configured for the supervisor."""
+
+    def __init__(self, llm: Any):
+        if llm is None or not hasattr(llm, "ainvoke"):
+            raise TypeError("EducationAgent requires a chat model with ainvoke().")
+        self.llm = llm
 
     @staticmethod
-    def _grounded_fallback(question, items, expertise):
-        if not items:
-            return ("I couldn't find relevant material in the configured product-knowledge "
-                    "library, so I can't provide a source-grounded explanation yet."), []
-        intro = "Based on the retrieved reference material, here is the explanation."
-        if expertise == "beginner":
-            intro = "Here's a beginner-friendly explanation based on the retrieved references."
-        points = []
-        for item in items:
-            points.append(f"{item.topic}: {item.summary}")
-            if item.benefits:
-                points.append("Documented benefits: " + "; ".join(item.benefits))
-            if item.limitations:
-                points.append("Documented limitations: " + "; ".join(item.limitations))
-        return intro + "\n\n" + "\n".join(points), points
+    def _response_text(response: Any) -> str:
+        content = getattr(response, "content", response)
+
+        if isinstance(content, str):
+            return content.strip()
+
+        if isinstance(content, list):
+            parts = []
+            for block in content:
+                if isinstance(block, dict) and block.get("type") == "text":
+                    parts.append(str(block.get("text", "")))
+                elif isinstance(block, str):
+                    parts.append(block)
+            return "\n".join(part for part in parts if part).strip()
+
+        return str(content).strip()
 
     async def run(self, input_data: EducationAgentInput | dict) -> EducationAgentOutput:
-        logger.info("Education Agent started")
         request = EducationAgentInput.model_validate(input_data)
-        errors: list[ToolError] = []
-        comparison = None
+        logger.info(
+            "Education Agent started | expertise=%s | category=%s | product_context=%d | technology_comparison=%s",
+            request.user_expertise,
+            request.category,
+            len(request.product_context),
+            request.technology_pair is not None,
+        )
+
+        product_context = json.dumps(request.product_context, ensure_ascii=False, default=str)
+        technology_context = (
+            f"Compare these technologies: {request.technology_pair[0]} and "
+            f"{request.technology_pair[1]}."
+            if request.technology_pair
+            else "No explicit technology pair was supplied."
+        )
+
+        prompt = f"""
+You are the product education specialist in ShopMate AI.
+
+Answer the user's question clearly and accurately.
+- Adapt the depth and vocabulary to this expertise level: {request.user_expertise}.
+- Explain technical terms when writing for a beginner.
+- Use the supplied product context when it is relevant. Do not claim that a product has a specification unless the context supports it.
+- You may use your general knowledge to explain established technologies and concepts.
+- Do not invent current prices, newly released product specifications, live availability, or recent benchmark results.
+- If a fact may have changed over time or you are uncertain, clearly qualify that uncertainty.
+- If the question asks for a comparison, explain practical differences, trade-offs, and which use cases suit each option. Do not declare a universal winner when the answer depends on workload or budget.
+- Do not claim to have searched or retrieved external sources.
+
+Product category: {request.category or "Not specified"}
+Technology comparison: {technology_context}
+Product context JSON: {product_context}
+
+User question:
+{request.question}
+
+Write a useful, well-structured answer. Use concise headings or bullets when they improve clarity.
+""".strip()
+
         try:
-            retrieval_raw = await self.call_tool(self.RETRIEVE_TOOL, KnowledgeRetrievalInput(
-                query=request.question, category=request.category, top_k=5,
-            ))
-            retrieval = KnowledgeRetrievalOutput.model_validate(retrieval_raw)
-        except Exception as exc:
+            response = await self.llm.ainvoke(prompt)
+            explanation = self._response_text(response)
+            if not explanation:
+                raise ValueError("The configured LLM returned an empty response.")
+
+            logger.info("Education Agent completed | status=success")
             return EducationAgentOutput(
-                task_id=request.task_id, status="failed",
-                explanation="Knowledge retrieval failed; no unsupported answer was generated.",
-                errors=[ToolError(code="UNKNOWN", message=str(exc), source=self.RETRIEVE_TOOL)],
+                task_id=request.task_id,
+                status="success",
+                explanation=explanation,
+                key_points=[],
+                comparison=None,
+                sources=[],
+                errors=[],
             )
-
-        if request.technology_pair:
-            if request.category is None:
-                errors.append(ToolError(
-                    code="INVALID_INPUT",
-                    message="A product category is required for a technology comparison.",
-                    source=self.COMPARE_TOOL,
-                ))
-            else:
-                try:
-                    compare_raw = await self.call_tool(self.COMPARE_TOOL, TechnologyComparisonInput(
-                        category=request.category,
-                        technology_a=request.technology_pair[0],
-                        technology_b=request.technology_pair[1],
-                        knowledge_items=retrieval.knowledge_items,
-                    ))
-                    comparison = TechnologyComparisonOutput.model_validate(compare_raw)
-                except Exception as exc:
-                    errors.append(ToolError(code="UNKNOWN", message=str(exc), source=self.COMPARE_TOOL))
-
-        explanation, key_points = self._grounded_fallback(
-            request.question, retrieval.knowledge_items, request.user_expertise
-        )
-        # Optional LLM synthesis is constrained to the retrieved evidence only.
-        if self.llm is not None and retrieval.knowledge_items:
-            evidence = [item.model_dump(mode="json") for item in retrieval.knowledge_items]
-            prompt = (
-                "Answer the user's product-technology question using ONLY the evidence JSON below. "
-                "If the evidence does not support a claim, say so. Do not add outside facts. "
-                f"Write for a {request.user_expertise} user.\nQuestion: {request.question}\n"
-                f"Evidence JSON: {evidence}"
+        except Exception as exc:
+            logger.exception("Education Agent LLM invocation failed")
+            return EducationAgentOutput(
+                task_id=request.task_id,
+                status="failed",
+                explanation="I couldn't generate the requested explanation because the language model call failed.",
+                errors=[
+                    ToolError(
+                        code="LLM_ERROR",
+                        message=f"{type(exc).__name__}: {exc}",
+                        retryable=True,
+                        source="education_llm",
+                    )
+                ],
             )
-            try:
-                response = await self.llm.ainvoke(prompt)
-                explanation = getattr(response, "content", str(response))
-            except Exception as exc:
-                errors.append(ToolError(code="LLM_ERROR", message=str(exc), retryable=True,
-                                        source="education_synthesis"))
-
-        status = "success" if retrieval.status == "success" and not errors else "partial"
-        if not retrieval.knowledge_items:
-            status = "partial"
-        if comparison is not None and comparison.status != "success":
-            status = "partial"
-        logger.info("Education Agent completed | status=%s | retrieved=%d | comparison=%s",
-                    status, len(retrieval.knowledge_items), comparison is not None)
-        return EducationAgentOutput(
-            task_id=request.task_id, status=status, explanation=explanation,
-            key_points=key_points, comparison=comparison,
-            sources=retrieval.sources, errors=errors,
-        )
