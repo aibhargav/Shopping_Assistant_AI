@@ -55,7 +55,7 @@ class ShopMateWorkflow:
         self.supervisor = SupervisorAgent(supervisor_llm)
         self.discovery = discovery_agent or DiscoveryAgent()
         self.intelligence = intelligence_agent or IntelligenceAgent()
-        self.education = education_agent or EducationAgent()
+        self.education = education_agent or EducationAgent(llm=supervisor_llm)
         self.recommendation = recommendation_agent or RecommendationAgent()
 
         # MemorySaver is suitable for local development only. Use a durable
@@ -388,7 +388,7 @@ class ShopMateWorkflow:
             if education.comparison:
                 message += "\n\n" + education.comparison.conclusion
             if education.status != "success":
-                message += "\n\nSome information could not be verified from the knowledge library."
+                message += "\n\nThe explanation may be incomplete; see the notes below for details."
         elif state.get("recommendation"):
             recommendation = state["recommendation"]
             if recommendation.ranked_products:
