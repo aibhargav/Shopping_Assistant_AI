@@ -97,6 +97,8 @@ def build_conversation_title(user_message: str) -> str:
         remainder = re.sub(r"^(?:with|for|that|which|having)\\s+", "", remainder, flags=re.IGNORECASE)
         remainder = re.sub(r"^(?:me|a|an|the)\\s+", "", remainder, flags=re.IGNORECASE)
         remainder = remainder.strip(" ,.:;-")
+        if remainder:
+            remainder = remainder[0].upper() + remainder[1:]
         title = f"{category} - {remainder}" if remainder else category
     else:
         title = text
@@ -249,7 +251,7 @@ async def lifespan(app: FastAPI):
             try:
                 from psycopg import AsyncConnection
                 metadata_connection = await stack.enter_async_context(
-                    await AsyncConnection.connect(database_url, autocommit=True)
+                    await AsyncConnection.connect(database_url)
                 )
             except ImportError as exc:
                 raise RuntimeError("Install psycopg[binary] to enable PostgreSQL conversation metadata.") from exc
