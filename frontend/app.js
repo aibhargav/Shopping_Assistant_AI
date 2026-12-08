@@ -162,10 +162,10 @@
         const {value, done} = await reader.read();
         if (done) break;
         buffer += decoder.decode(value, {stream: true});
-        const frames = buffer.split("\\n\\n");
+        const frames = buffer.split("\n\n");
         buffer = frames.pop() || "";
         for (const frame of frames) {
-          const line = frame.split("\\n").find(part => part.startsWith("data: "));
+          const line = frame.split("\n").find(part => part.startsWith("data: "));
           if (!line) continue;
           const event = JSON.parse(line.slice(6));
           if (event.conversation_id) {
