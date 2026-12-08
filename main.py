@@ -323,6 +323,13 @@ async def chat_stream(request: ChatRequest):
                         "stage": event.get("stage"),
                         "message": event.get("message"),
                     }
+                elif event.get("type") == "token":
+                    payload = {
+                        "type": "token",
+                        "conversation_id": conversation_id,
+                        "stage": event.get("stage"),
+                        "text": event.get("text", ""),
+                    }
                 else:
                     result = event.get("result", {})
                     final_response = result.get("final_response")
