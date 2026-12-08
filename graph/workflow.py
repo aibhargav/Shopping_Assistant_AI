@@ -6,6 +6,7 @@ from uuid import uuid4
 import logging
 
 from langgraph.graph import StateGraph, START, END
+from langgraph.config import get_stream_writer
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 
@@ -351,6 +352,11 @@ class ShopMateWorkflow:
         context = state.get("supervisor_context") or self._make_supervisor_context(state)
         question = decision.education_question or state["user_message"]
         product_context = self._education_product_context(state, decision)
+        stream_writer = get_stream_writer()
+
+        async def emit_education_token(token: str) -> None:
+            stream_writer({"event": "education_token", "text": token})
+
         result = await self.education.run(EducationAgentInput(
             task_id=state["task_id"],
             question=question,
@@ -361,7 +367,7 @@ class ShopMateWorkflow:
             technology_pair=decision.technology_pair,
             product_context=product_context,
             user_expertise=state.get("user_expertise", context.user_expertise),
-        ))
+        ), on_token=emit_education_token)
         return {
             "education": result,
             "active_agent": "education",
@@ -414,7 +420,7 @@ class ShopMateWorkflow:
                     f"{item.rank}. {item.product.listing.title} — score {item.score:.3f}"
                     for item in recommendation.ranked_products
                     ]
-                message = "Here are the ranked products:\n" + "\n".join(lines)
+                message = ""
             elif recommendation.status == "failed":
                 message = "I couldn't rank the products because recommendation processing failed."
             else:
@@ -547,9 +553,17 @@ class ShopMateWorkflow:
             "recommendation": "Comparing and ranking products",
             "finalize": "Preparing your results",
         }
-        async for chunk in self.graph.astream(
-            update, config=run_config, stream_mode="updates"
+        async for mode, chunk in self.graph.astream(
+            update, config=run_config, stream_mode=["updates", "custom"]
         ):
+            if mode == "custom":
+                if chunk.get("event") == "education_token":
+                    yield {
+                        "type": "token",
+                        "stage": "education",
+                        "text": chunk.get("text", ""),
+                    }
+                continue
             for node_name in chunk:
                 if node_name in labels:
                     yield {
