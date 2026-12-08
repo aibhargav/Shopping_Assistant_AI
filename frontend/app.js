@@ -9,6 +9,9 @@
   const healthDot = document.getElementById("health-dot");
   const healthLabel = document.getElementById("health-label");
   const connectionPill = document.getElementById("connection-pill");
+  const conversationNav = document.getElementById("conversation-nav");
+  const conversationTitle = document.getElementById("conversation-title");
+  const conversationEmpty = document.getElementById("conversation-empty");
   const storageKey = "shopmate.conversation_id";
   let conversationId = localStorage.getItem(storageKey);
   let busy = false;
@@ -118,6 +121,58 @@
     scrollToBottom();
   }
 
+  function setConversationTitle(title) {
+    const value = title || "New conversation";
+    conversationTitle.textContent = value;
+    conversationTitle.title = value;
+  }
+
+  function renderConversationList(items) {
+    conversationNav.querySelectorAll(".conversation-item").forEach(node => node.remove());
+    conversationEmpty.classList.toggle("hidden", Array.isArray(items) && items.length > 0);
+    (items || []).forEach(item => {
+      const button = element("button", "conversation-item", item.title || "New conversation");
+      button.type = "button";
+      button.classList.toggle("active", item.conversation_id === conversationId);
+      button.title = item.title || "New conversation";
+      button.addEventListener("click", () => openConversation(item.conversation_id, item.title));
+      conversationNav.append(button);
+    });
+  }
+
+  async function refreshConversations() {
+    try {
+      const response = await fetch("/conversations");
+      if (!response.ok) return;
+      const data = await response.json();
+      renderConversationList(data.conversations || []);
+      const active = (data.conversations || []).find(item => item.conversation_id === conversationId);
+      if (active) setConversationTitle(active.title);
+    } catch {
+      // Conversation history remains usable if metadata listing is temporarily unavailable.
+    }
+  }
+
+  async function openConversation(id, title) {
+    if (busy || !id) return;
+    conversationId = id;
+    localStorage.setItem(storageKey, conversationId);
+    setConversationTitle(title);
+    try {
+      const response = await fetch("/conversations/" + encodeURIComponent(id) + "/history");
+      if (!response.ok) throw new Error("Unable to load this conversation.");
+      const data = await response.json();
+      if (data.title) setConversationTitle(data.title);
+      messageList.replaceChildren();
+      renderHistory(data.history || []);
+      renderConversationList((await (await fetch("/conversations")).json()).conversations || []);
+    } catch (error) {
+      const row = element("div", "message assistant");
+      row.append(element("div", "message-body", error.message));
+      messageList.replaceChildren(row);
+    }
+  }
+
   function setBusy(value) {
     busy = value;
     sendButton.disabled = value;
@@ -164,7 +219,9 @@
         return;
       }
       const data = await response.json();
+      if (data.title) setConversationTitle(data.title);
       renderHistory(data.history);
+      await refreshConversations();
     } catch {
       // Keep the welcome screen usable when history restoration is unavailable.
     }
@@ -224,7 +281,10 @@
             conversationId = event.conversation_id;
             localStorage.setItem(storageKey, conversationId);
           }
-          if (event.type === "progress") {
+          if (event.type === "conversation") {
+            setConversationTitle(event.title);
+            await refreshConversations();
+          } else if (event.type === "progress") {
             progressLabel.textContent = event.message || "ShopMate is working";
           } else if (event.type === "token") {
             ensureStreamingAssistant();
@@ -238,6 +298,7 @@
               streamingAssistantText = null;
             }
             appendAssistantMessage(event.response || {});
+            await refreshConversations();
             completed = true;
           } else if (event.type === "error") {
             throw new Error(event.message || "The request could not be completed.");
@@ -280,9 +341,14 @@
     localStorage.removeItem(storageKey);
     messageList.replaceChildren();
     welcome.classList.remove("hidden");
+    setConversationTitle("New conversation");
+    renderConversationList([]);
+    refreshConversations();
     input.focus();
   });
 
+  setConversationTitle("New conversation");
   checkHealth();
+  refreshConversations();
   restoreConversation();
 })();
