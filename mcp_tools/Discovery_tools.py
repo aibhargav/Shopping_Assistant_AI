@@ -198,6 +198,7 @@ def _to_product_listing(marketplace: str, product: dict) -> ProductListing:
         condition="unknown",
         seller=None,
         product_url=product_url,
+        image_url=product.get("image_url"),
         raw_specifications={},
         description=details or None,
         rating=product.get("rating"),
