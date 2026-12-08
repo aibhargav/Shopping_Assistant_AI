@@ -486,7 +486,7 @@ class ShopMateWorkflow:
         history = list(state.get("conversation_history", []))
         history.extend([
             {"role": "user", "content": state.get("user_message", "")},
-            {"role": "assistant", "content": response.message},
+            {"role": "assistant", "content": response.message, "response": response.model_dump(mode="json")},
         ])
         return {
             "final_response": response,
