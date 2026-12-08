@@ -846,7 +846,7 @@ AMAZON_CARD_JS = """el => {
         .filter(Boolean);
     const imageUrls = Array.from(el.querySelectorAll("img"))
         .map(img => img.currentSrc || img.src || img.getAttribute("data-src") || "")
-        .filter(url => /^https?:\\/\\//i.test(url));
+        .filter(url => url.startsWith("http://") || url.startsWith("https://"));
 
     const links = Array.from(el.querySelectorAll("a[href]"))
         .map(a => ({
@@ -1291,7 +1291,7 @@ FLIPKART_CARD_JS = """el => {
     return {
         dataId: el.getAttribute("data-id") || "",
         href: link ? (link.getAttribute("href") || "") : "",
-        imageUrl: /^https?:\\/\\//i.test(imageUrl) ? imageUrl : null,
+        imageUrl: (imageUrl.startsWith("http://") || imageUrl.startsWith("https://")) ? imageUrl : null,
         texts,
         titleCandidates,
         priceText
