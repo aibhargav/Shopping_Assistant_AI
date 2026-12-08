@@ -315,14 +315,14 @@ async def chat_stream(request: ChatRequest):
                         "response": response_data,
                         "history": result.get("conversation_history", []),
                     }
-                yield "data: " + json.dumps(jsonable_encoder(payload)) + "\\n\\n"
+                yield "data: " + json.dumps(jsonable_encoder(payload)) + "\n\n"
         except Exception:
             logger.exception("Streaming chat failed | conversation_id=%s", conversation_id)
             payload = {
                 "type": "error",
                 "message": "An internal error occurred while processing your message.",
             }
-            yield "data: " + json.dumps(payload) + "\\n\\n"
+            yield "data: " + json.dumps(payload) + "\n\n"
 
     return StreamingResponse(
         events(),
