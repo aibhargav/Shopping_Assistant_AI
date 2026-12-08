@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import json
-from typing import Any
+from typing import Any, Callable, Awaitable
 
 from shopmate_schemas.education import EducationAgentInput, EducationAgentOutput
 from shopmate_schemas.common import ToolError
@@ -37,7 +37,11 @@ class EducationAgent:
 
         return str(content).strip()
 
-    async def run(self, input_data: EducationAgentInput | dict) -> EducationAgentOutput:
+    async def run(
+        self,
+        input_data: EducationAgentInput | dict,
+        on_token: Callable[[str], Awaitable[None]] | None = None,
+    ) -> EducationAgentOutput:
         request = EducationAgentInput.model_validate(input_data)
         logger.info(
             "Education Agent started | expertise=%s | category=%s | product_context=%d | technology_comparison=%s",
@@ -79,8 +83,14 @@ Write a useful, well-structured answer. Use concise headings or bullets when the
 """.strip()
 
         try:
-            response = await self.llm.ainvoke(prompt)
-            explanation = self._response_text(response)
+            parts: list[str] = []
+            async for chunk in self.llm.astream(prompt):
+                token = self._response_text(chunk)
+                if token:
+                    parts.append(token)
+                    if on_token is not None:
+                        await on_token(token)
+            explanation = "".join(parts).strip()
             if not explanation:
                 raise ValueError("The configured LLM returned an empty response.")
 
