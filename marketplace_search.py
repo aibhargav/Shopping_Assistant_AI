@@ -844,6 +844,9 @@ AMAZON_CARD_JS = """el => {
     const images = Array.from(el.querySelectorAll("img"))
         .map(img => img.getAttribute("alt") || "")
         .filter(Boolean);
+    const imageUrls = Array.from(el.querySelectorAll("img"))
+        .map(img => img.currentSrc || img.src || img.getAttribute("data-src") || "")
+        .filter(url => /^https?:\\/\\//i.test(url));
 
     const links = Array.from(el.querySelectorAll("a[href]"))
         .map(a => ({
@@ -896,6 +899,7 @@ AMAZON_CARD_JS = """el => {
     return {
         title,
         images,
+        imageUrls,
         links,
         ids,
         priceText: text(priceNode),
@@ -1094,6 +1098,7 @@ async def search_amazon(page, query):
                         "title": title,
                         "price": price,
                         "url": f"https://www.amazon.in/dp/{asin}",
+                        "image_url": (card_data.get("imageUrls") or [None])[0],
                         "details": details,
                         "asin": asin,
                     }
@@ -1281,9 +1286,12 @@ FLIPKART_CARD_JS = """el => {
     }
 
     const link = el.querySelector('a[href*="/p/"]');
+    const image = el.querySelector("img");
+    const imageUrl = image ? (image.currentSrc || image.src || image.getAttribute("data-src") || "") : "";
     return {
         dataId: el.getAttribute("data-id") || "",
         href: link ? (link.getAttribute("href") || "") : "",
+        imageUrl: /^https?:\\/\\//i.test(imageUrl) ? imageUrl : null,
         texts,
         titleCandidates,
         priceText
@@ -1488,6 +1496,7 @@ async def search_flipkart(page, query):
                         "title": title,
                         "price": price,
                         "url": product_url,
+                        "image_url": card_data.get("imageUrl"),
                         "details": details[:1500],
                     }
                     product.update(
