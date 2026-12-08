@@ -71,14 +71,16 @@
         title.append(document.createTextNode(item.headline || "Product listing"));
         details.append(title);
 
-        const metadata = [];
+        const priceRow = element("div", "product-price-row");
         if (item.price !== null && item.price !== undefined) {
           const currency = item.currency === "INR" ? "₹" : (item.currency ? item.currency + " " : "");
-          metadata.push(currency + Number(item.price).toLocaleString("en-IN", {maximumFractionDigits: 0}));
+          priceRow.append(element("div", "product-price", currency + Number(item.price).toLocaleString("en-IN", {maximumFractionDigits: 0})));
         }
+        const metadata = [];
         if (item.rating !== null && item.rating !== undefined) metadata.push("★ " + Number(item.rating).toFixed(1) + (item.rating_count ? " (" + Number(item.rating_count).toLocaleString("en-IN") + ")" : ""));
         if (item.marketplace) metadata.push(item.marketplace === "amazon" ? "Amazon" : "Flipkart");
-        if (metadata.length) details.append(element("div", "product-meta", metadata.join("  ·  ")));
+        if (metadata.length) priceRow.append(element("div", "product-meta", metadata.join("  ·  ")));
+        if (priceRow.childNodes.length) details.append(priceRow);
 
         const reasons = Array.isArray(item.reasons) ? item.reasons : [];
         if (reasons.length) {
