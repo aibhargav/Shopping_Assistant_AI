@@ -29,9 +29,14 @@ For durable conversations, configure `DATABASE_URL` with a PostgreSQL connection
 DATABASE_URL=postgresql://postgres:password@localhost:5432/shopmate
 ```
 
-The application initializes LangGraph's PostgreSQL checkpoint tables at startup. Keep the database credentials private and restrict database access to trusted application services.
+The application initializes two PostgreSQL-backed stores at startup:
 
-If `DATABASE_URL` is omitted, ShopMate uses an in-memory checkpointer. This is convenient for local testing, but conversations are lost when the backend process restarts.
+- LangGraph checkpoint tables retain each conversation's workflow state and message history.
+- `shopmate_conversations` retains each conversation's ID, automatically generated title, creation time, and last-updated time. The sidebar loads this list from `GET /conversations`.
+
+Conversation titles are generated directly from the first user prompt with deterministic text rules; no LLM call is used. For example, `Find me a laptop with ryzen 5 under 80000` becomes `Laptop - Ryzen 5 under 80000`.
+
+Keep the database credentials private and restrict database access to trusted application services. Configure `DATABASE_URL` to enable durable storage across backend restarts. If it is omitted, both the LangGraph checkpointer and conversation metadata use in-memory storage for local development only; they are lost when the backend process restarts.
 
 ## Live agent progress and product cards
 
