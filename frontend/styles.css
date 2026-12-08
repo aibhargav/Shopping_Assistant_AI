@@ -24,7 +24,8 @@ button{cursor:pointer}
 .topbar-caption{font-size:13px;color:#888b9c}
 .connection-pill{font-size:11px;color:#7e8192;background:#f0f0f7;padding:7px 11px;border-radius:20px}
 .connection-pill.online{background:#e8f7ef;color:#218454}
-.mobile-brand{display:none;align-items:center;gap:9px;font:800 20px Manrope,sans-serif;letter-spacing:-.6px;color:#25283a}
+.mobile-brand{display:flex;align-items:center;gap:9px;font:800 20px Manrope,sans-serif;letter-spacing:-.6px;color:#25283a}
+.topbar-caption{display:none}
 .mobile-brand .brand-mark{width:30px;height:30px;font-size:16px;border-radius:10px}
 .chat-layout{width:min(850px,calc(100% - 48px));margin:0 auto;display:flex;flex-direction:column;flex:1;min-height:0;overflow:hidden}
 .conversation{flex:1;min-height:0;padding:48px 0 18px;overflow-y:auto;overscroll-behavior:contain}
@@ -96,7 +97,7 @@ h1 span{color:#6558df}
 .recommended-product-card .product-caveats{color:#f0c98c}
 .recommended-product-card .product-link{color:#c5bdff}
 .recommended-product-card .rank{background:#5146a8;color:#fff}
-.recommended-ribbon{align-self:flex-start;flex:0 0 auto;padding:5px 7px;border-radius:6px;background:#5146a8;color:#fff;font-size:8px;font-weight:800;letter-spacing:.8px;writing-mode:vertical-rl;transform:rotate(180deg)}
+.recommended-ribbon{position:absolute;top:9px;right:10px;z-index:1;padding:5px 8px;border-radius:6px;background:#5146a8;color:#fff;font-size:8px;font-weight:800;letter-spacing:.8px}
 .other-product-card{background:#fff;border:1px solid #e9e9f1}
 @media(max-width:760px){
   .app-shell{grid-template-columns:1fr}
