@@ -114,3 +114,27 @@ h1 span{color:#6558df}
 
 .conversation-nav::-webkit-scrollbar{width:5px}
 .conversation-nav::-webkit-scrollbar-thumb{background:#e2e1ed;border-radius:8px}
+
+
+/* Refined marketplace cards and unobtrusive scrollbars. */
+.conversation,.sidebar,.conversation-nav{scrollbar-width:thin;scrollbar-color:#c9c7d9 transparent}
+.conversation::-webkit-scrollbar,.sidebar::-webkit-scrollbar,.conversation-nav::-webkit-scrollbar{width:7px}
+.conversation::-webkit-scrollbar-track,.sidebar::-webkit-scrollbar-track,.conversation-nav::-webkit-scrollbar-track{background:transparent}
+.conversation::-webkit-scrollbar-thumb,.sidebar::-webkit-scrollbar-thumb,.conversation-nav::-webkit-scrollbar-thumb{background:#d5d3e2;border:2px solid transparent;border-radius:20px;background-clip:padding-box}
+.conversation::-webkit-scrollbar-thumb:hover,.sidebar::-webkit-scrollbar-thumb:hover,.conversation-nav::-webkit-scrollbar-thumb:hover{background:#aaa6c5;border:2px solid transparent;background-clip:padding-box}
+.product-card{align-items:stretch;gap:17px;padding:16px;border-radius:16px;box-shadow:0 5px 18px #25264b08;transition:transform .18s ease,box-shadow .18s ease}
+.product-card:hover{transform:translateY(-2px);box-shadow:0 10px 25px #25264b12}
+.product-image{width:138px;height:138px;flex:0 0 138px;align-self:center;border:1px solid #eeeef4;border-radius:12px;padding:9px}
+.product-title{font:700 15px/1.45 Manrope,sans-serif;letter-spacing:-.2px;color:#25283a;padding-right:4px}
+.product-price-row{display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:9px}
+.product-price{font:800 22px/1.2 Manrope,sans-serif;letter-spacing:-.6px;color:#5146c8}
+.product-meta{font-size:11px;font-weight:600;color:#85889a;margin-top:0}
+.product-reasons{font-size:12px;line-height:1.55;color:#626679;margin-top:10px}
+.recommended-product-card{padding:17px;border-radius:16px;background:linear-gradient(135deg,#171a2b 0%,#222640 100%);border-color:#343951;box-shadow:0 9px 24px #171a2b20}
+.recommended-product-card .product-title{font-size:15px;color:#fff}
+.recommended-product-card .product-price{color:#d4ceff}
+.recommended-product-card .product-meta{color:#c1c4d5}
+.recommended-product-card .product-reasons{color:#d6d8e5}
+.recommended-product-card .product-image{width:138px;height:138px;border-radius:12px}
+.other-product-card .product-price{color:#5146c8}
+@media(max-width:520px){.product-card{gap:11px;padding:11px}.product-image,.recommended-product-card .product-image{width:92px;height:104px;flex-basis:92px}.product-title,.recommended-product-card .product-title{font-size:12px}.product-price{font-size:18px}.product-meta{font-size:10px}}
