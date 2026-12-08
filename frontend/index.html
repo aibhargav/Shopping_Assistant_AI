@@ -16,8 +16,10 @@
         <span><strong>ShopMate</strong><small>AI shopping assistant</small></span>
       </a>
       <button class="new-chat" id="new-chat" type="button"><span>＋</span> New chat</button>
-      <div class="sidebar-label">YOUR SPACE</div>
-      <div class="sidebar-note">Your conversations stay available in this browser while the backend session is running.</div>
+      <div class="sidebar-label">RECENT CONVERSATIONS</div>
+      <nav class="conversation-nav" id="conversation-nav" aria-label="Recent conversations">
+        <div class="conversation-empty" id="conversation-empty">Your conversations will appear here.</div>
+      </nav>
       <div class="sidebar-bottom">
         <span class="status-dot" id="health-dot"></span>
         <span id="health-label">Checking backend…</span>
@@ -26,8 +28,7 @@
 
     <main class="main-panel">
       <header class="topbar">
-        <div class="mobile-brand"><span class="brand-mark">S</span><strong>ShopMate AI</strong></div>
-        <div class="topbar-caption">Shopping, made simpler.</div>
+        <div class="conversation-title" id="conversation-title" title="New conversation">New conversation</div>
         <span class="connection-pill" id="connection-pill">Connecting</span>
       </header>
 
