@@ -14,19 +14,23 @@ button{cursor:pointer}
 .new-chat{margin:37px 0 34px;border:0;border-radius:11px;padding:12px 14px;background:#6558df;color:white;text-align:left;font-weight:700;box-shadow:0 7px 18px #6558df2b}
 .new-chat span{font-size:18px;margin-right:8px}
 .sidebar-label,.eyebrow{font-size:10px;font-weight:700;letter-spacing:1.5px;color:#a0a2b1}
-.sidebar-label{padding:0 8px}
-.sidebar-note{font-size:12px;line-height:1.7;color:#9295a5;padding:12px 8px;max-width:205px}
+.sidebar-label{padding:0 8px;margin:4px 0 12px}
+.conversation-nav{display:flex;flex-direction:column;gap:5px;overflow-y:auto;min-height:0}
+.conversation-item{width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;border:0;border-radius:9px;padding:10px 11px;background:transparent;color:#626679;font-size:12px;line-height:1.4;transition:background .15s,color .15s}
+.conversation-item:hover{background:#f3f2fb;color:#34364a}
+.conversation-item.active{background:#eeecff;color:#5148b5;font-weight:700}
+.conversation-empty{padding:8px;color:#a0a2b1;font-size:11px;line-height:1.6}
+
 .sidebar-bottom{margin-top:auto;border-top:1px solid #eff0f5;padding:17px 7px 0;display:flex;align-items:center;gap:9px;color:#777b8d;font-size:12px}
 .status-dot{width:8px;height:8px;border-radius:50%;background:#e0a33b}
 .status-dot.online{background:#32b77a;box-shadow:0 0 0 4px #32b77a18}
 .main-panel{min-width:0;display:flex;flex-direction:column;height:100dvh;min-height:0;overflow:hidden}
 .topbar{position:relative;z-index:4;flex:0 0 70px;height:70px;border-bottom:1px solid #e9eaf1;background:#ffffffc9;display:flex;align-items:center;justify-content:space-between;padding:0 5.2%;backdrop-filter:blur(10px)}
-.topbar-caption{font-size:13px;color:#888b9c}
+.topbar-caption{display:none}
 .connection-pill{font-size:11px;color:#7e8192;background:#f0f0f7;padding:7px 11px;border-radius:20px}
 .connection-pill.online{background:#e8f7ef;color:#218454}
-.mobile-brand{display:flex;align-items:center;gap:9px;font:800 20px Manrope,sans-serif;letter-spacing:-.6px;color:#25283a}
-.topbar-caption{display:none}
-.mobile-brand .brand-mark{width:30px;height:30px;font-size:16px;border-radius:10px}
+.conversation-title{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:800 18px/1.2 Manrope,sans-serif;letter-spacing:-.45px;color:#25283a}
+
 .chat-layout{width:min(850px,calc(100% - 48px));margin:0 auto;display:flex;flex-direction:column;flex:1;min-height:0;overflow:hidden}
 .conversation{flex:1;min-height:0;padding:48px 0 18px;overflow-y:auto;overscroll-behavior:contain}
 .welcome{max-width:620px;margin:5vh auto 35px;text-align:center}
@@ -73,7 +77,7 @@ h1 span{color:#6558df}
 .disclaimer{text-align:center;color:#a0a2b0;font-size:10px;margin:10px 0 0}
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 @keyframes pulse{to{opacity:.25;transform:translateY(-2px)}}
-@media(max-width:760px){.app-shell{grid-template-columns:1fr}.sidebar{display:none}.topbar{height:60px;padding:0 18px}.mobile-brand{display:flex}.topbar-caption{display:none}.chat-layout{width:calc(100% - 30px)}.conversation{padding-top:35px}.welcome{margin:4vh auto 25px}.suggestions{grid-template-columns:1fr}.suggestion{padding:11px}.message-body{max-width:88%}}
+@media(max-width:760px){.app-shell{grid-template-columns:1fr}.sidebar{display:none}.topbar{height:60px;padding:0 18px}.conversation-title{font-size:16px}.chat-layout{width:calc(100% - 30px)}.conversation{padding-top:35px}.welcome{margin:4vh auto 25px}.suggestions{grid-template-columns:1fr}.suggestion{padding:11px}.message-body{max-width:88%}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
 
 .product-card{display:flex;gap:14px;align-items:flex-start;background:#fff;border:1px solid #e9e9f1;border-radius:13px;padding:13px;margin:9px 0;min-width:0}
@@ -107,3 +111,6 @@ h1 span{color:#6558df}
   .mobile-brand{font-size:19px}
   .conversation{padding-top:35px}
 }
+
+.conversation-nav::-webkit-scrollbar{width:5px}
+.conversation-nav::-webkit-scrollbar-thumb{background:#e2e1ed;border-radius:8px}
