@@ -165,6 +165,7 @@ class ConversationStore:
                     ORDER BY updated_at DESC
                 """)
                 rows = await cur.fetchall()
+            await self.connection.commit()
             return [self._serialize(row) for row in rows]
 
     async def get(self, conversation_id: str):
@@ -177,6 +178,7 @@ class ConversationStore:
                     FROM shopmate_conversations WHERE conversation_id = %s
                 """, (conversation_id,))
                 row = await cur.fetchone()
+            await self.connection.commit()
             return self._serialize(row) if row else None
 
     @staticmethod
