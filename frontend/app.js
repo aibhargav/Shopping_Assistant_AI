@@ -37,13 +37,21 @@
     const row = element("div", "message assistant");
     row.append(element("div", "avatar", "S"));
     const body = element("div", "message-body");
-    body.append(element("div", "assistant-text", response?.message || "I couldn't create a response for that turn."));
+    const hasProducts = (Array.isArray(response?.highlights) && response.highlights.length > 0)
+      || (Array.isArray(response?.other_products) && response.other_products.length > 0);
+    if (!hasProducts && response?.message) {
+      body.append(element("div", "assistant-text", response.message));
+    } else if (!hasProducts) {
+      body.append(element("div", "assistant-text", "I couldn't create a response for that turn."));
+    }
 
     function renderProducts(items, heading) {
       if (!Array.isArray(items) || !items.length) return;
       body.append(element("div", "section-label", heading));
       items.forEach((item) => {
-        const card = element("section", "product-card");
+        const recommended = heading === "RECOMMENDED PRODUCTS";
+        const card = element("section", recommended ? "product-card recommended-product-card" : "product-card other-product-card");
+        if (recommended) card.append(element("div", "recommended-ribbon", "RECOMMENDED"));
         if (item.image_url) {
           const image = document.createElement("img");
           image.className = "product-image";
@@ -187,7 +195,21 @@
       const decoder = new TextDecoder();
       let buffer = "";
       let completed = false;
+      let streamingAssistantBody = null;
+      let streamingAssistantText = null;
       const progressLabel = typing.querySelector("em");
+
+      function ensureStreamingAssistant() {
+        if (streamingAssistantBody) return;
+        const row = element("div", "message assistant streaming-message");
+        row.append(element("div", "avatar", "S"));
+        streamingAssistantBody = element("div", "message-body");
+        streamingAssistantText = element("div", "assistant-text");
+        streamingAssistantBody.append(streamingAssistantText);
+        row.append(streamingAssistantBody);
+        messageList.append(row);
+        welcome.classList.add("hidden");
+      }
       while (true) {
         const {value, done} = await reader.read();
         if (done) break;
@@ -204,7 +226,17 @@
           }
           if (event.type === "progress") {
             progressLabel.textContent = event.message || "ShopMate is working";
+          } else if (event.type === "token") {
+            ensureStreamingAssistant();
+            streamingAssistantText.append(document.createTextNode(event.text || ""));
+            scrollToBottom();
           } else if (event.type === "complete") {
+            if (streamingAssistantBody) {
+              const streamedRow = streamingAssistantBody.parentElement;
+              streamedRow.remove();
+              streamingAssistantBody = null;
+              streamingAssistantText = null;
+            }
             appendAssistantMessage(event.response || {});
             completed = true;
           } else if (event.type === "error") {
