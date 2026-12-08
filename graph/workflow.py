@@ -220,6 +220,7 @@ class ShopMateWorkflow:
         return "finalize"
 
     async def _discovery_node(self, state: ShopMateGraphState):
+        get_stream_writer()({"event": "progress", "stage": "discovery", "message": "Searching Amazon and Flipkart"})
         request = state.get("search_request")
         if request is None:
             return {"errors": ["Discovery skipped: no validated SearchRequest."]}
@@ -246,6 +247,7 @@ class ShopMateWorkflow:
         return "intelligence"
 
     async def _intelligence_node(self, state: ShopMateGraphState):
+        get_stream_writer()({"event": "progress", "stage": "intelligence", "message": "Analyzing product specifications and filtering listings"})
         decision = state["decision"]
         products = state.get("source_products", [])
         if not products:
@@ -280,6 +282,7 @@ class ShopMateWorkflow:
         return "recommendation"
 
     async def _recommendation_node(self, state: ShopMateGraphState):
+        get_stream_writer()({"event": "progress", "stage": "recommendation", "message": "Preparing your top 5 recommendations"})
         decision = state["decision"]
         request = state.get("search_request") or state.get("active_search_request")
         products = state.get("processed_products", [])
@@ -562,6 +565,12 @@ class ShopMateWorkflow:
                         "type": "token",
                         "stage": "education",
                         "text": chunk.get("text", ""),
+                    }
+                elif chunk.get("event") == "progress":
+                    yield {
+                        "type": "progress",
+                        "stage": chunk.get("stage", ""),
+                        "message": chunk.get("message", "ShopMate is working"),
                     }
                 continue
             for node_name in chunk:
