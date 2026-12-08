@@ -489,6 +489,48 @@ class ShopMateWorkflow:
         return await self.graph.ainvoke(update, config=run_config)
 
 
+    async def astream(
+        self,
+        user_message: str,
+        *,
+        conversation_id: str,
+        user_expertise: str | None = None,
+        config: dict | None = None,
+    ):
+        """Yield real completed-node progress and the final state for one turn."""
+        if not conversation_id or not conversation_id.strip():
+            raise ValueError("conversation_id must be a non-empty stable conversation ID.")
+
+        configurable = dict((config or {}).get("configurable", {}))
+        configurable["thread_id"] = conversation_id
+        run_config = {**(config or {}), "configurable": configurable}
+        update: dict[str, Any] = {"user_message": user_message}
+        if user_expertise is not None:
+            update["user_expertise"] = user_expertise
+
+        labels = {
+            "supervisor": "Understanding your request",
+            "discovery": "Searching Amazon and Flipkart",
+            "intelligence": "Analyzing product specifications",
+            "education": "Preparing a product explanation",
+            "recommendation": "Comparing and ranking products",
+            "finalize": "Preparing your results",
+        }
+        async for chunk in self.graph.astream(
+            update, config=run_config, stream_mode="updates"
+        ):
+            for node_name in chunk:
+                if node_name in labels:
+                    yield {
+                        "type": "progress",
+                        "stage": node_name,
+                        "message": labels[node_name],
+                    }
+
+        snapshot = await self.graph.aget_state(run_config)
+        yield {"type": "complete", "result": snapshot.values if snapshot else {}}
+
+
 def build_shopmate_graph(**kwargs):
     """Return a compiled persistent graph; retain the workflow instance in the app."""
     return ShopMateWorkflow(**kwargs).graph
