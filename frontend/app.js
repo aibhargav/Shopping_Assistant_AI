@@ -201,7 +201,7 @@
     messageList.replaceChildren();
     history.forEach(item => {
       if (item?.role === "user") appendUserMessage(item.content || "");
-      else if (item?.role === "assistant") appendAssistantMessage({message: item.content || ""});
+      else if (item?.role === "assistant") appendAssistantMessage(item.response || {message: item.content || ""});
     });
     welcome.classList.add("hidden");
     scrollToBottom();
