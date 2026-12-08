@@ -54,12 +54,137 @@ class ChatResponse(BaseModel):
 
 class ConversationHistoryResponse(BaseModel):
     conversation_id: str
+    title: str | None = None
     history: list[dict[str, str]]
 
 
 class HealthResponse(BaseModel):
     status: str
     application: str
+
+
+
+# ---------------------------------------------------------
+# CONVERSATION METADATA STORE
+# ---------------------------------------------------------
+
+import asyncio
+import re
+from datetime import datetime, timezone
+
+
+def build_conversation_title(user_message: str) -> str:
+    """Create a readable title from the first user prompt; never calls an LLM."""
+    text = re.sub(r"\\s+", " ", user_message).strip()
+    patterns = [
+        ("laptop", r"\\b(laptops?|notebooks?)\\b"),
+        ("smartphone", r"\\b(smartphones?|phones?|mobiles?)\\b"),
+        ("tablet", r"\\btablets?\\b"),
+        ("headphones", r"\\b(headphones?|earbuds?)\\b"),
+        ("monitor", r"\\b(monitors?|displays?)\\b"),
+        ("camera", r"\\bcameras?\\b"),
+        ("watch", r"\\b(smartwatches?|watches?)\\b"),
+    ]
+    category, match = None, None
+    for label, pattern in patterns:
+        found = re.search(pattern, text, flags=re.IGNORECASE)
+        if found:
+            category, match = label.title(), found
+            break
+
+    if match:
+        remainder = text[match.end():].strip(" ,.:;-")
+        remainder = re.sub(r"^(?:with|for|that|which|having)\\s+", "", remainder, flags=re.IGNORECASE)
+        remainder = re.sub(r"^(?:me|a|an|the)\\s+", "", remainder, flags=re.IGNORECASE)
+        remainder = remainder.strip(" ,.:;-")
+        title = f"{category} - {remainder}" if remainder else category
+    else:
+        title = text
+
+    title = re.sub(r"\\s+", " ", title).strip(" -")
+    if len(title) > 64:
+        title = title[:61].rsplit(" ", 1)[0] + "..."
+    return title or "New conversation"
+
+
+class ConversationStore:
+    """Small metadata store; LangGraph separately persists full message/checkpoint state."""
+
+    def __init__(self, connection=None):
+        self.connection = connection
+        self.lock = asyncio.Lock()
+        self.memory: dict[str, dict[str, Any]] = {}
+
+    async def setup(self):
+        if self.connection is not None:
+            async with self.connection.cursor() as cur:
+                await cur.execute("""
+                    CREATE TABLE IF NOT EXISTS shopmate_conversations (
+                        conversation_id TEXT PRIMARY KEY,
+                        title TEXT NOT NULL,
+                        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                    )
+                """)
+            await self.connection.commit()
+
+    async def touch(self, conversation_id: str, first_message: str):
+        title = build_conversation_title(first_message)
+        async with self.lock:
+            if self.connection is None:
+                existing = self.memory.get(conversation_id)
+                self.memory[conversation_id] = {
+                    "conversation_id": conversation_id,
+                    "title": existing["title"] if existing else title,
+                    "created_at": existing["created_at"] if existing else datetime.now(timezone.utc).isoformat(),
+                    "updated_at": datetime.now(timezone.utc).isoformat(),
+                }
+                return self.memory[conversation_id]
+            async with self.connection.cursor() as cur:
+                await cur.execute("""
+                    INSERT INTO shopmate_conversations (conversation_id, title)
+                    VALUES (%s, %s)
+                    ON CONFLICT (conversation_id) DO UPDATE
+                    SET updated_at = NOW()
+                    RETURNING conversation_id, title, created_at, updated_at
+                """, (conversation_id, title))
+                row = await cur.fetchone()
+            await self.connection.commit()
+            return self._serialize(row)
+
+    async def list(self):
+        async with self.lock:
+            if self.connection is None:
+                return sorted(self.memory.values(), key=lambda item: item["updated_at"], reverse=True)
+            async with self.connection.cursor() as cur:
+                await cur.execute("""
+                    SELECT conversation_id, title, created_at, updated_at
+                    FROM shopmate_conversations
+                    ORDER BY updated_at DESC
+                """)
+                rows = await cur.fetchall()
+            return [self._serialize(row) for row in rows]
+
+    async def get(self, conversation_id: str):
+        async with self.lock:
+            if self.connection is None:
+                return self.memory.get(conversation_id)
+            async with self.connection.cursor() as cur:
+                await cur.execute("""
+                    SELECT conversation_id, title, created_at, updated_at
+                    FROM shopmate_conversations WHERE conversation_id = %s
+                """, (conversation_id,))
+                row = await cur.fetchone()
+            return self._serialize(row) if row else None
+
+    @staticmethod
+    def _serialize(row):
+        return {
+            "conversation_id": row[0],
+            "title": row[1],
+            "created_at": row[2].isoformat(),
+            "updated_at": row[3].isoformat(),
+        }
 
 
 # ---------------------------------------------------------
@@ -119,6 +244,18 @@ async def lifespan(app: FastAPI):
 
     async with AsyncExitStack() as stack:
         checkpointer = None
+        metadata_connection = None
+        if database_url:
+            try:
+                from psycopg import AsyncConnection
+                metadata_connection = await stack.enter_async_context(
+                    await AsyncConnection.connect(database_url, autocommit=True)
+                )
+            except ImportError as exc:
+                raise RuntimeError("Install psycopg[binary] to enable PostgreSQL conversation metadata.") from exc
+        conversation_store = ConversationStore(metadata_connection)
+        await conversation_store.setup()
+        app.state.conversation_store = conversation_store
         if database_url:
             try:
                 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
@@ -153,6 +290,7 @@ async def lifespan(app: FastAPI):
 
         logger.info("Shutting down ShopMate AI backend.")
         app.state.shopmate_workflow = None
+        app.state.conversation_store = None
 
 
 # ---------------------------------------------------------
@@ -206,6 +344,15 @@ async def health_check():
     )
 
 
+
+@app.get("/conversations")
+async def list_conversations():
+    store: ConversationStore | None = getattr(app.state, "conversation_store", None)
+    if store is None:
+        raise HTTPException(status_code=503, detail="Conversation store is unavailable.")
+    return {"conversations": await store.list()}
+
+
 # ---------------------------------------------------------
 # CHAT ENDPOINT
 # ---------------------------------------------------------
@@ -247,6 +394,8 @@ async def chat(request: ChatRequest):
             conversation_id,
         )
 
+        store: ConversationStore = app.state.conversation_store
+        await store.touch(conversation_id, request.message)
         result = await workflow.ainvoke(
             user_message=request.message,
             conversation_id=conversation_id,
@@ -311,6 +460,9 @@ async def chat_stream(request: ChatRequest):
 
     async def events():
         try:
+            store: ConversationStore = app.state.conversation_store
+            conversation = await store.touch(conversation_id, request.message)
+            yield "data: " + json.dumps({"type": "conversation", **conversation}) + "\\n\\n"
             async for event in workflow.astream(
                 user_message=request.message,
                 conversation_id=conversation_id,
@@ -423,8 +575,11 @@ async def get_conversation_history(conversation_id: str):
                 detail="No messages found for this conversation.",
             )
 
+        store: ConversationStore = app.state.conversation_store
+        metadata = await store.get(conversation_id)
         return ConversationHistoryResponse(
             conversation_id=conversation_id,
+            title=metadata["title"] if metadata else None,
             history=history,
         )
 
