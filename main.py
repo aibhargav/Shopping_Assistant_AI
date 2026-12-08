@@ -5,13 +5,15 @@ from __future__ import annotations
 
 import logging
 import os
+import json
 from contextlib import asynccontextmanager
 from pathlib import Path
 from uuid import uuid4
 from typing import Any
 
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.encoders import jsonable_encoder
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -263,6 +265,74 @@ async def chat(request: ChatRequest):
             status_code=500,
             detail="An internal error occurred while processing your message.",
         )
+
+
+# ---------------------------------------------------------
+# STREAMING CHAT ENDPOINT
+# ---------------------------------------------------------
+
+@app.post("/chat/stream")
+async def chat_stream(request: ChatRequest):
+    """Stream real LangGraph node progress as Server-Sent Events."""
+    workflow: ShopMateWorkflow | None = getattr(
+        app.state, "shopmate_workflow", None
+    )
+    if workflow is None:
+        raise HTTPException(status_code=503, detail="ShopMate AI workflow is unavailable.")
+
+    conversation_id = (request.conversation_id or str(uuid4())).strip()
+    if not conversation_id:
+        raise HTTPException(status_code=400, detail="conversation_id cannot be empty.")
+
+    async def events():
+        try:
+            async for event in workflow.astream(
+                user_message=request.message,
+                conversation_id=conversation_id,
+                user_expertise=request.user_expertise,
+            ):
+                if event.get("type") == "progress":
+                    payload = {
+                        "type": "progress",
+                        "conversation_id": conversation_id,
+                        "stage": event.get("stage"),
+                        "message": event.get("message"),
+                    }
+                else:
+                    result = event.get("result", {})
+                    final_response = result.get("final_response")
+                    if final_response is None:
+                        raise RuntimeError("Workflow completed without a final response.")
+                    response_data = (
+                        final_response.model_dump(mode="json")
+                        if hasattr(final_response, "model_dump")
+                        else final_response
+                    )
+                    payload = {
+                        "type": "complete",
+                        "conversation_id": conversation_id,
+                        "workflow_status": result.get("workflow_status", "unknown"),
+                        "response": response_data,
+                        "history": result.get("conversation_history", []),
+                    }
+                yield "data: " + json.dumps(jsonable_encoder(payload)) + "\\n\\n"
+        except Exception:
+            logger.exception("Streaming chat failed | conversation_id=%s", conversation_id)
+            payload = {
+                "type": "error",
+                "message": "An internal error occurred while processing your message.",
+            }
+            yield "data: " + json.dumps(payload) + "\\n\\n"
+
+    return StreamingResponse(
+        events(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+            "Connection": "keep-alive",
+        },
+    )
 
 
 # ---------------------------------------------------------
