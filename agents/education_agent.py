@@ -85,7 +85,17 @@ Write a useful, well-structured answer. Use concise headings or bullets when the
         try:
             parts: list[str] = []
             async for chunk in self.llm.astream(prompt):
-                token = self._response_text(chunk)
+                content = getattr(chunk, "content", chunk)
+                if isinstance(content, str):
+                    token = content
+                elif isinstance(content, list):
+                    token = "".join(
+                        str(block.get("text", "")) if isinstance(block, dict) and block.get("type") == "text"
+                        else block if isinstance(block, str) else ""
+                        for block in content
+                    )
+                else:
+                    token = ""
                 if token:
                     parts.append(token)
                     if on_token is not None:
