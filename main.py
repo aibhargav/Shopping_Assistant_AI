@@ -466,7 +466,7 @@ async def chat_stream(request: ChatRequest):
         try:
             store: ConversationStore = app.state.conversation_store
             conversation = await store.touch(conversation_id, request.message)
-            yield "data: " + json.dumps({"type": "conversation", **conversation}) + "\\n\\n"
+            yield "data: " + json.dumps({"type": "conversation", **conversation}) + "\n\n"
             async for event in workflow.astream(
                 user_message=request.message,
                 conversation_id=conversation_id,
