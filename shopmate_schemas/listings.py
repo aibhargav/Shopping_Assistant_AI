@@ -23,6 +23,7 @@ class ProductListing(SchemaModel):
     condition: Literal["new", "refurbished", "used", "unknown"] = "unknown"
     seller: str | None = None
     product_url: HttpUrl
+    image_url: HttpUrl | None = None
     raw_specifications: dict[str, str] = Field(default_factory=dict)
     description: str | None = None
     rating: float | None = Field(default=None, ge=0, le=5, allow_inf_nan=False)
