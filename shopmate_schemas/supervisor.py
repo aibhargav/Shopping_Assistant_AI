@@ -70,11 +70,19 @@ class ProductHighlight(SchemaModel):
     headline: str
     reasons: list[str]
     caveats: list[str]
+    marketplace: str | None = None
+    product_url: str | None = None
+    image_url: str | None = None
+    price: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    currency: str | None = None
+    rating: float | None = Field(default=None, ge=0, le=5, allow_inf_nan=False)
+    rating_count: int | None = Field(default=None, ge=0)
 
 class SupervisorResponse(SchemaModel):
     message: str
     recommended_listing_ids: list[str] = Field(default_factory=list)
     highlights: list[ProductHighlight] = Field(default_factory=list)
+    other_products: list[ProductHighlight] = Field(default_factory=list)
     assumptions: list[str] = Field(default_factory=list)
     data_notes: list[str] = Field(default_factory=list)
     follow_up_question: str | None = None
