@@ -399,6 +399,13 @@ class ShopMateWorkflow:
                         headline=item.product.listing.title,
                         reasons=item.reasons,
                         caveats=item.caveats,
+                        marketplace=item.product.listing.marketplace,
+                        product_url=str(item.product.listing.product_url),
+                        image_url=str(item.product.listing.image_url) if item.product.listing.image_url else None,
+                        price=item.product.listing.price.amount if item.product.listing.price else None,
+                        currency=item.product.listing.price.currency if item.product.listing.price else None,
+                        rating=item.product.listing.rating,
+                        rating_count=item.product.listing.rating_count,
                     )
                     for item in recommendation.ranked_products
                 ]
@@ -423,10 +430,34 @@ class ShopMateWorkflow:
         if errors:
             message += "\n\nNotes:\n- " + "\n- ".join(errors[:5])
 
+        ranked_ids = set(recommended_ids)
+        other_products = []
+        for index, product in enumerate(state.get("processed_products", []), start=1):
+            listing = product.listing
+            if listing.listing_id in ranked_ids:
+                continue
+            other_products.append(ProductHighlight(
+                listing_id=listing.listing_id,
+                rank=index,
+                headline=listing.title,
+                reasons=[],
+                caveats=product.validation.notes[:3],
+                marketplace=listing.marketplace,
+                product_url=str(listing.product_url),
+                image_url=str(listing.image_url) if listing.image_url else None,
+                price=listing.price.amount if listing.price else None,
+                currency=listing.price.currency if listing.price else None,
+                rating=listing.rating,
+                rating_count=listing.rating_count,
+            ))
+            if len(other_products) >= 5:
+                break
+
         response = SupervisorResponse(
             message=message,
             recommended_listing_ids=recommended_ids,
             highlights=highlights,
+            other_products=other_products,
             assumptions=assumptions,
             data_notes=errors[:10],
             follow_up_question=follow_up,
