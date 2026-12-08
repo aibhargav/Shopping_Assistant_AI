@@ -75,15 +75,15 @@ from datetime import datetime, timezone
 
 def build_conversation_title(user_message: str) -> str:
     """Create a readable title from the first user prompt; never calls an LLM."""
-    text = re.sub(r"\\s+", " ", user_message).strip()
+    text = re.sub(r"\s+", " ", user_message).strip()
     patterns = [
-        ("laptop", r"\\b(laptops?|notebooks?)\\b"),
-        ("smartphone", r"\\b(smartphones?|phones?|mobiles?)\\b"),
-        ("tablet", r"\\btablets?\\b"),
-        ("headphones", r"\\b(headphones?|earbuds?)\\b"),
-        ("monitor", r"\\b(monitors?|displays?)\\b"),
-        ("camera", r"\\bcameras?\\b"),
-        ("watch", r"\\b(smartwatches?|watches?)\\b"),
+        ("laptop", r"\b(laptops?|notebooks?)\b"),
+        ("smartphone", r"\b(smartphones?|phones?|mobiles?)\b"),
+        ("tablet", r"\btablets?\b"),
+        ("headphones", r"\b(headphones?|earbuds?)\b"),
+        ("monitor", r"\b(monitors?|displays?)\b"),
+        ("camera", r"\bcameras?\b"),
+        ("watch", r"\b(smartwatches?|watches?)\b"),
     ]
     category, match = None, None
     for label, pattern in patterns:
@@ -94,8 +94,8 @@ def build_conversation_title(user_message: str) -> str:
 
     if match:
         remainder = text[match.end():].strip(" ,.:;-")
-        remainder = re.sub(r"^(?:with|for|that|which|having)\\s+", "", remainder, flags=re.IGNORECASE)
-        remainder = re.sub(r"^(?:me|a|an|the)\\s+", "", remainder, flags=re.IGNORECASE)
+        remainder = re.sub(r"^(?:with|for|that|which|having)\s+", "", remainder, flags=re.IGNORECASE)
+        remainder = re.sub(r"^(?:me|a|an|the)\s+", "", remainder, flags=re.IGNORECASE)
         remainder = remainder.strip(" ,.:;-")
         if remainder:
             remainder = remainder[0].upper() + remainder[1:]
@@ -103,7 +103,7 @@ def build_conversation_title(user_message: str) -> str:
     else:
         title = text
 
-    title = re.sub(r"\\s+", " ", title).strip(" -")
+    title = re.sub(r"\s+", " ", title).strip(" -")
     if len(title) > 64:
         title = title[:61].rsplit(" ", 1)[0] + "..."
     return title or "New conversation"
