@@ -280,5 +280,26 @@ class PersistentWorkflowTests(unittest.IsolatedAsyncioTestCase):
         self.assertGreaterEqual(len(final["processed_product_history"]), 2)
 
 
+    async def test_astream_reports_real_graph_node_progress_and_final_state(self):
+        events = []
+        async for event in self.workflow.astream(
+            "Find me a laptop under 80000",
+            conversation_id="test-streaming-progress",
+        ):
+            events.append(event)
+
+        progress_nodes = [
+            event.get("stage")
+            for event in events
+            if event.get("type") == "progress"
+        ]
+        self.assertEqual(
+            progress_nodes,
+            ["supervisor", "discovery", "intelligence", "recommendation", "finalize"],
+        )
+        self.assertEqual(events[-1].get("type"), "complete")
+        self.assertIn("final_response", events[-1].get("result", {}))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
