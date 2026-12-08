@@ -142,21 +142,47 @@
     try {
       const payload = {message, user_expertise: "beginner"};
       if (conversationId) payload.conversation_id = conversationId;
-      const response = await fetch("/chat", {
+      const response = await fetch("/chat/stream", {
         method: "POST",
-        headers: {"Content-Type": "application/json", "Accept": "application/json"},
+        headers: {"Content-Type": "application/json", "Accept": "text/event-stream"},
         body: JSON.stringify(payload)
       });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) {
+      if (!response.ok || !response.body) {
+        const data = await response.json().catch(() => ({}));
         const detail = typeof data.detail === "string" ? data.detail : "The request could not be completed. Please try again.";
         throw new Error(detail);
       }
-      if (data.conversation_id) {
-        conversationId = data.conversation_id;
-        localStorage.setItem(storageKey, conversationId);
+
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      let completed = false;
+      const progressLabel = typing.querySelector("em");
+      while (true) {
+        const {value, done} = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, {stream: true});
+        const frames = buffer.split("\\n\\n");
+        buffer = frames.pop() || "";
+        for (const frame of frames) {
+          const line = frame.split("\\n").find(part => part.startsWith("data: "));
+          if (!line) continue;
+          const event = JSON.parse(line.slice(6));
+          if (event.conversation_id) {
+            conversationId = event.conversation_id;
+            localStorage.setItem(storageKey, conversationId);
+          }
+          if (event.type === "progress") {
+            progressLabel.textContent = event.message || "ShopMate is working";
+          } else if (event.type === "complete") {
+            appendAssistantMessage(event.response || {});
+            completed = true;
+          } else if (event.type === "error") {
+            throw new Error(event.message || "The request could not be completed.");
+          }
+        }
       }
-      appendAssistantMessage(data.response || {});
+      if (!completed) throw new Error("The connection ended before ShopMate returned a result.");
     } catch (error) {
       const row = element("div", "message assistant");
       row.append(element("div", "avatar", "!"));
@@ -164,6 +190,7 @@
       messageList.append(row);
       scrollToBottom();
     } finally {
+      typing.querySelector("em").textContent = "ShopMate is thinking";
       setBusy(false);
       input.focus();
     }
