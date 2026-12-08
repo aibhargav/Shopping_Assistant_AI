@@ -49,13 +49,13 @@ class ChatResponse(BaseModel):
     conversation_id: str
     response: dict[str, Any]
     workflow_status: str
-    history: list[dict[str, str]]
+    history: list[dict[str, Any]]
 
 
 class ConversationHistoryResponse(BaseModel):
     conversation_id: str
     title: str | None = None
-    history: list[dict[str, str]]
+    history: list[dict[str, Any]]
 
 
 class HealthResponse(BaseModel):
