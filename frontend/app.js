@@ -39,29 +39,59 @@
     const body = element("div", "message-body");
     body.append(element("div", "assistant-text", response?.message || "I couldn't create a response for that turn."));
 
-    const highlights = Array.isArray(response?.highlights) ? response.highlights : [];
-    if (highlights.length) {
-      body.append(element("div", "section-label", "RECOMMENDATION HIGHLIGHTS"));
-      highlights.forEach((item) => {
-        const card = element("section", "highlight-card");
-        const title = element("div", "highlight-title");
-        title.append(element("span", "rank", item.rank ?? "•"));
-        title.append(document.createTextNode(item.headline || "Recommendation insight"));
-        card.append(title);
+    function renderProducts(items, heading) {
+      if (!Array.isArray(items) || !items.length) return;
+      body.append(element("div", "section-label", heading));
+      items.forEach((item) => {
+        const card = element("section", "product-card");
+        if (item.image_url) {
+          const image = document.createElement("img");
+          image.className = "product-image";
+          image.src = item.image_url;
+          image.alt = item.headline || "Marketplace product";
+          image.loading = "lazy";
+          image.referrerPolicy = "no-referrer";
+          image.addEventListener("error", () => image.remove(), {once: true});
+          card.append(image);
+        }
+        const details = element("div", "product-details");
+        const title = element("div", "product-title");
+        if (item.rank) title.append(element("span", "rank", item.rank));
+        title.append(document.createTextNode(item.headline || "Product listing"));
+        details.append(title);
+
+        const metadata = [];
+        if (item.price !== null && item.price !== undefined) {
+          const currency = item.currency === "INR" ? "₹" : (item.currency ? item.currency + " " : "");
+          metadata.push(currency + Number(item.price).toLocaleString("en-IN", {maximumFractionDigits: 0}));
+        }
+        if (item.rating !== null && item.rating !== undefined) metadata.push("★ " + Number(item.rating).toFixed(1) + (item.rating_count ? " (" + Number(item.rating_count).toLocaleString("en-IN") + ")" : ""));
+        if (item.marketplace) metadata.push(item.marketplace === "amazon" ? "Amazon" : "Flipkart");
+        if (metadata.length) details.append(element("div", "product-meta", metadata.join("  ·  ")));
+
         const reasons = Array.isArray(item.reasons) ? item.reasons : [];
-        const caveats = Array.isArray(item.caveats) ? item.caveats : [];
         if (reasons.length) {
-          const list = element("ul");
-          reasons.forEach(reason => list.append(element("li", "", reason)));
-          card.append(list);
+          const list = element("ul", "product-reasons");
+          reasons.slice(0, 3).forEach(reason => list.append(element("li", "", reason)));
+          details.append(list);
         }
-        if (caveats.length) {
-          const caveat = element("p", "note-list", "Things to consider: " + caveats.join(" • "));
-          card.append(caveat);
+        const caveats = Array.isArray(item.caveats) ? item.caveats : [];
+        if (caveats.length) details.append(element("p", "product-caveats", caveats.slice(0, 2).join(" • ")));
+
+        if (item.product_url) {
+          const link = element("a", "product-link", "View listing ↗");
+          link.href = item.product_url;
+          link.target = "_blank";
+          link.rel = "noopener noreferrer";
+          details.append(link);
         }
+        card.append(details);
         body.append(card);
       });
     }
+
+    renderProducts(response?.highlights, "RECOMMENDED PRODUCTS");
+    renderProducts(response?.other_products, "MORE PRODUCTS FOUND");
 
     const assumptions = Array.isArray(response?.assumptions) ? response.assumptions : [];
     const dataNotes = Array.isArray(response?.data_notes) ? response.data_notes : [];
