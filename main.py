@@ -6,7 +6,7 @@ from __future__ import annotations
 import logging
 import os
 import json
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
 from uuid import uuid4
 from typing import Any
@@ -115,19 +115,44 @@ async def lifespan(app: FastAPI):
     logger.info("Starting ShopMate AI backend...")
 
     supervisor_llm = build_supervisor_llm()
+    database_url = os.getenv("DATABASE_URL")
 
-    app.state.shopmate_workflow = ShopMateWorkflow(
-        supervisor_llm=supervisor_llm
-    )
+    async with AsyncExitStack() as stack:
+        checkpointer = None
+        if database_url:
+            try:
+                from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
+                from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
+            except ImportError as exc:
+                raise RuntimeError(
+                    "DATABASE_URL is set, but PostgreSQL checkpoint dependencies "
+                    "are missing. Install requirements.txt."
+                ) from exc
 
-    logger.info("ShopMate AI workflow initialized.")
+            checkpointer = await stack.enter_async_context(
+                AsyncPostgresSaver.from_conn_string(
+                    database_url,
+                    serde=JsonPlusSerializer(pickle_fallback=True),
+                )
+            )
+            await checkpointer.setup()
+            logger.info("PostgreSQL LangGraph checkpointer initialized.")
+        else:
+            logger.warning(
+                "DATABASE_URL is not set. Using in-memory conversation storage; "
+                "history will not survive backend restarts."
+            )
 
-    yield
+        app.state.shopmate_workflow = ShopMateWorkflow(
+            supervisor_llm=supervisor_llm,
+            checkpointer=checkpointer,
+        )
 
-    logger.info("Shutting down ShopMate AI backend.")
+        logger.info("ShopMate AI workflow initialized.")
+        yield
 
-    # Release the workflow reference during shutdown.
-    app.state.shopmate_workflow = None
+        logger.info("Shutting down ShopMate AI backend.")
+        app.state.shopmate_workflow = None
 
 
 # ---------------------------------------------------------
